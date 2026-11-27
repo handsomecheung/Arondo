@@ -12,6 +12,7 @@ export {
   isPdfFileName,
   isVideoFileName,
   isAudioFileName,
+  isTextFileName,
   isBinaryNonPreviewFileName,
   isMediaFileName,
 } from "./media-types";

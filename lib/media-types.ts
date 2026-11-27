@@ -29,7 +29,11 @@ const MIME_MAP: Record<string, string> = {
   ".md": "text/markdown; charset=utf-8",
   ".csv": "text/csv; charset=utf-8",
   ".html": "text/html; charset=utf-8",
-  ".xml": "application/xml",
+  ".htm": "text/html; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".ts": "application/typescript; charset=utf-8",
   ".zip": "application/zip",
   ".tar": "application/x-tar",
   ".gz": "application/gzip",
@@ -47,6 +51,41 @@ const MIME_MAP: Record<string, string> = {
   ".dmg": "application/x-apple-diskimage",
   ".iso": "application/x-iso9660-image",
 };
+
+// Known text and source code extensions
+const TEXT_EXTENSIONS = new Set([
+  // Web & UI
+  ".html", ".htm", ".xhtml", ".xml", ".xsl", ".xslt", ".svg",
+  ".css", ".scss", ".sass", ".less", ".styl", ".postcss",
+  ".vue", ".svelte", ".astro",
+  // JavaScript & TypeScript
+  ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts",
+  // Common programming languages
+  ".py", ".pyw", ".rb", ".php", ".go", ".rs", ".java", ".kt", ".kts", ".scala", ".groovy",
+  ".c", ".cpp", ".cc", ".cxx", ".h", ".hpp", ".hxx", ".cs", ".swift", ".m", ".mm",
+  ".sh", ".bash", ".zsh", ".fish", ".bat", ".cmd", ".ps1", ".awk", ".sed",
+  ".lua", ".pl", ".pm", ".r", ".dart", ".zig", ".nim", ".elm", ".clj", ".cljs", ".cljc", ".edn",
+  ".erl", ".hrl", ".ex", ".exs", ".hs", ".lhs", ".lisp", ".lsp", ".scm", ".ss", ".rkt", ".cl",
+  ".sql", ".graphql", ".gql", ".proto", ".thrift", ".sol", ".vy",
+  ".v", ".sv", ".vhdl", ".vhd", ".f", ".for", ".f90", ".f95",
+  // Templates
+  ".jinja", ".jinja2", ".j2", ".twig", ".ejs", ".hbs", ".handlebars", ".mustache", ".erb", ".liquid", ".pug", ".jade",
+  // Documents & Text
+  ".txt", ".log", ".md", ".markdown", ".mdown", ".mdx", ".rst", ".adoc", ".asciidoc", ".tex", ".latex", ".org",
+  ".csv", ".tsv", ".diff", ".patch",
+  // Config & Data serialization
+  ".json", ".json5", ".jsonc", ".jsonl", ".ndjson",
+  ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".cnf", ".config", ".properties", ".prefs",
+  ".env", ".lock", ".sum", ".mod",
+  ".dockerfile", ".containerfile", ".editorconfig", ".gitattributes", ".gitignore", ".npmignore",
+]);
+
+// Known text filenames without extensions or special config filenames
+const KNOWN_TEXT_BASENAMES = new Set([
+  "dockerfile", "containerfile", "makefile", "gnumakefile", "rakefile", "gemfile",
+  "procfile", "vagrantfile", "brewfile", "justfile",
+  "license", "licence", "readme", "changelog", "authors", "contributors", "copying", "notice", "patents", "todo",
+]);
 
 export function getFileExtension(filename: string): string {
   const dot = filename.lastIndexOf(".");
@@ -77,17 +116,38 @@ export function isAudioFileName(filename: string): boolean {
   return [".mp3", ".wav", ".ogg", ".m4a", ".aac", ".flac"].includes(ext);
 }
 
-export function isBinaryNonPreviewFileName(filename: string): boolean {
-  const ext = getFileExtension(filename);
-  const binaryExtensions = [
-    ".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar",
-    ".exe", ".dll", ".so", ".dylib", ".bin", ".iso", ".dmg", ".pkg",
-    ".deb", ".rpm", ".apk", ".ipa", ".wasm", ".class", ".pyc", ".o", ".a",
-    ".sqlite", ".sqlite3", ".db",
-  ];
-  return binaryExtensions.includes(ext);
-}
-
 export function isMediaFileName(filename: string): boolean {
   return isImageFileName(filename) || isVideoFileName(filename) || isAudioFileName(filename) || isPdfFileName(filename);
+}
+
+export function isTextFileName(filename: string): boolean {
+  const base = (filename.split("/").pop() || "").toLowerCase();
+  if (!base) return false;
+
+  // Exact known text filenames (e.g. Dockerfile, Makefile, LICENSE)
+  if (KNOWN_TEXT_BASENAMES.has(base)) return true;
+
+  // Dotfiles like .env, .env.local, .gitignore, .bashrc, .eslintrc
+  if (base.startsWith(".env")) return true;
+  if (base.endsWith("rc")) return true;
+  if (base.startsWith(".") && !base.slice(1).includes(".")) return true;
+
+  // Extension check
+  const ext = getFileExtension(base);
+  return TEXT_EXTENSIONS.has(ext);
+}
+
+/**
+ * Elimination rule (Approach A):
+ * If the file is NOT an image, video, audio, or PDF, AND is NOT recognized as a text/code file,
+ * treat it as a non-previewable binary fallback file.
+ */
+export function isBinaryNonPreviewFileName(filename: string): boolean {
+  if (isMediaFileName(filename)) {
+    return false;
+  }
+  if (isTextFileName(filename)) {
+    return false;
+  }
+  return true;
 }

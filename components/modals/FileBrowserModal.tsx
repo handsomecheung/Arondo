@@ -20,6 +20,7 @@ import {
   isVideoFileName,
   isAudioFileName,
   isPdfFileName,
+  isTextFileName,
   isBinaryNonPreviewFileName,
   getMimeType,
 } from "@/lib/media-types";
@@ -87,6 +88,9 @@ export default function FileBrowserModal({ open, onClose, runnerId, initialPath 
   const [mediaDimensions, setMediaDimensions] = useState<{ width: number; height: number } | null>(null);
   const [svgMode, setSvgMode] = useState<"preview" | "code">("preview");
   const [imageFit, setImageFit] = useState(true);
+  const forcedTextFilesRef = useRef<Set<string>>(new Set());
+  const [forcedTextFiles, setForcedTextFiles] = useState<Set<string>>(new Set());
+  const initializedRef = useRef(false);
 
   const [mobileView, setMobileView] = useState<View>("list");
   const [wordWrap, setWordWrap] = useState(true);
@@ -149,12 +153,18 @@ export default function FileBrowserModal({ open, onClose, runnerId, initialPath 
     setMediaDimensions(null);
     setImageFit(true);
 
+    if (forceCodeMode) {
+      forcedTextFilesRef.current.add(filePath);
+      setForcedTextFiles(new Set(forcedTextFilesRef.current));
+    }
+
     const isSvg = filePath.toLowerCase().endsWith(".svg");
     const isImage = isImageFileName(filePath);
     const isVideo = isVideoFileName(filePath);
     const isAudio = isAudioFileName(filePath);
     const isPdf = isPdfFileName(filePath);
-    const isBinary = isBinaryNonPreviewFileName(filePath);
+    const isForcedText = forceCodeMode || forcedTextFilesRef.current.has(filePath);
+    const isBinary = !isForcedText && isBinaryNonPreviewFileName(filePath);
 
     if (isBinary) {
       setFileLoading(true);
@@ -187,7 +197,7 @@ export default function FileBrowserModal({ open, onClose, runnerId, initialPath 
     } finally {
       setFileLoading(false);
     }
-  }, [fetchChunk]);
+  }, [fetchChunk, runnerId]);
 
   const loadMoreChunk = useCallback(async () => {
     if (!selectedFile || loadingMore || !hasMore) return;
@@ -216,14 +226,22 @@ export default function FileBrowserModal({ open, onClose, runnerId, initialPath 
   }, [hasMore, loadMoreChunk]);
 
   useEffect(() => {
-    if (!open || !runnerId) return;
-    if (initialFilePath) {
-      const lastSlash = initialFilePath.lastIndexOf("/");
-      const dir = lastSlash > 0 ? initialFilePath.slice(0, lastSlash) : "/";
-      loadDir(dir);
-      openFile(initialFilePath);
-    } else {
-      loadDir(initialPath);
+    if (!open) {
+      initializedRef.current = false;
+      return;
+    }
+    if (!runnerId) return;
+
+    if (!initializedRef.current) {
+      initializedRef.current = true;
+      if (initialFilePath) {
+        const lastSlash = initialFilePath.lastIndexOf("/");
+        const dir = lastSlash > 0 ? initialFilePath.slice(0, lastSlash) : "/";
+        loadDir(dir);
+        openFile(initialFilePath);
+      } else {
+        loadDir(initialPath);
+      }
     }
   }, [open, runnerId, initialFilePath, loadDir, openFile, initialPath]);
 
@@ -240,6 +258,8 @@ export default function FileBrowserModal({ open, onClose, runnerId, initialPath 
     setMediaDimensions(null);
     setSvgMode("preview");
     setImageFit(true);
+    forcedTextFilesRef.current = new Set();
+    setForcedTextFiles(new Set());
     onClose();
   };
 
@@ -248,7 +268,11 @@ export default function FileBrowserModal({ open, onClose, runnerId, initialPath 
   const isSelectedVideo = Boolean(selectedFile && isVideoFileName(selectedFile));
   const isSelectedAudio = Boolean(selectedFile && isAudioFileName(selectedFile));
   const isSelectedPdf = Boolean(selectedFile && isPdfFileName(selectedFile));
-  const isSelectedBinary = Boolean(selectedFile && isBinaryNonPreviewFileName(selectedFile));
+  const isSelectedBinary = Boolean(
+    selectedFile &&
+    !forcedTextFiles.has(selectedFile) &&
+    isBinaryNonPreviewFileName(selectedFile)
+  );
   const isCodeMode = isSelectedSvg && svgMode === "code";
   const isSelectedMedia = (isSelectedImage || isSelectedVideo || isSelectedAudio || isSelectedPdf || isSelectedBinary) && !isCodeMode;
 
@@ -470,6 +494,19 @@ export default function FileBrowserModal({ open, onClose, runnerId, initialPath 
                   <IconExternalLink size={13} />
                   <span>Open Raw</span>
                 </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (selectedFile) {
+                      openFile(selectedFile, true);
+                    }
+                  }}
+                  className="fb-binary-open-btn"
+                  title="Try opening this file in the text editor"
+                >
+                  <IconCode size={13} />
+                  <span>Open as Text</span>
+                </button>
               </div>
             </div>
           </div>
