@@ -10,6 +10,8 @@ import {
   IconChevronDown,
   IconImage,
   IconVideo,
+  IconFilePdf,
+  IconArchive,
   IconDownload,
   IconExternalLink,
 } from "@/components/Icons";
@@ -17,6 +19,9 @@ import {
   isImageFileName,
   isVideoFileName,
   isAudioFileName,
+  isPdfFileName,
+  isBinaryNonPreviewFileName,
+  getMimeType,
 } from "@/lib/media-types";
 
 const CHUNK_SIZE = 64 * 1024; // 64KB per chunk
@@ -47,6 +52,12 @@ const LANG_MAP: Record<string, string> = {
   kt: "kotlin", swift: "swift", cs: "csharp", php: "php",
   dockerfile: "dockerfile", tf: "hcl", svg: "xml",
 };
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 async function highlightChunk(content: string, ext: string): Promise<string> {
   const hljs = (await import("highlight.js")).default;
@@ -142,8 +153,28 @@ export default function FileBrowserModal({ open, onClose, runnerId, initialPath 
     const isImage = isImageFileName(filePath);
     const isVideo = isVideoFileName(filePath);
     const isAudio = isAudioFileName(filePath);
+    const isPdf = isPdfFileName(filePath);
+    const isBinary = isBinaryNonPreviewFileName(filePath);
 
-    if ((isImage && !(isSvg && forceCodeMode)) || isVideo || isAudio) {
+    if (isBinary) {
+      setFileLoading(true);
+      try {
+        const r = await fetch(
+          `/api/fs/file?runner=${encodeURIComponent(runnerId)}&path=${encodeURIComponent(filePath)}&offset=0&length=1`
+        );
+        if (r.ok) {
+          const data = await r.json();
+          setTotalSize(data.totalSize || 0);
+        }
+      } catch {
+        // Fallback gracefully without size
+      } finally {
+        setFileLoading(false);
+      }
+      return;
+    }
+
+    if ((isImage && !(isSvg && forceCodeMode)) || isVideo || isAudio || isPdf) {
       setFileLoading(false);
       return;
     }
@@ -216,8 +247,10 @@ export default function FileBrowserModal({ open, onClose, runnerId, initialPath 
   const isSelectedImage = Boolean(selectedFile && isImageFileName(selectedFile));
   const isSelectedVideo = Boolean(selectedFile && isVideoFileName(selectedFile));
   const isSelectedAudio = Boolean(selectedFile && isAudioFileName(selectedFile));
+  const isSelectedPdf = Boolean(selectedFile && isPdfFileName(selectedFile));
+  const isSelectedBinary = Boolean(selectedFile && isBinaryNonPreviewFileName(selectedFile));
   const isCodeMode = isSelectedSvg && svgMode === "code";
-  const isSelectedMedia = (isSelectedImage || isSelectedVideo || isSelectedAudio) && !isCodeMode;
+  const isSelectedMedia = (isSelectedImage || isSelectedVideo || isSelectedAudio || isSelectedPdf || isSelectedBinary) && !isCodeMode;
 
   const rawMediaUrl = useMemo(() => {
     if (!selectedFile || !runnerId) return "";
@@ -376,6 +409,74 @@ export default function FileBrowserModal({ open, onClose, runnerId, initialPath 
       );
     }
 
+    if (isSelectedPdf) {
+      return (
+        <div className="fb-media-preview">
+          <div className="fb-media-toolbar">
+            <span className="fb-media-filename" title={selectedBasename}>{selectedBasename}</span>
+            <div className="fb-media-actions">
+              <a href={downloadMediaUrl} download={selectedBasename} className="fb-media-action-btn" title="Download">
+                <IconDownload size={13} />
+                <span>Download</span>
+              </a>
+              <a href={rawMediaUrl} target="_blank" rel="noopener noreferrer" className="fb-media-action-btn" title="Open in new tab">
+                <IconExternalLink size={13} />
+              </a>
+            </div>
+          </div>
+          <iframe
+            src={rawMediaUrl}
+            className="fb-pdf-frame"
+            title={selectedBasename}
+          />
+        </div>
+      );
+    }
+
+    if (isSelectedBinary) {
+      return (
+        <div className="fb-media-preview">
+          <div className="fb-media-toolbar">
+            <span className="fb-media-filename" title={selectedBasename}>{selectedBasename}</span>
+            <div className="fb-media-actions">
+              <a href={downloadMediaUrl} download={selectedBasename} className="fb-media-action-btn" title="Download">
+                <IconDownload size={13} />
+                <span>Download</span>
+              </a>
+              <a href={rawMediaUrl} target="_blank" rel="noopener noreferrer" className="fb-media-action-btn" title="Open in new tab">
+                <IconExternalLink size={13} />
+              </a>
+            </div>
+          </div>
+          <div className="fb-binary-container">
+            <div className="fb-binary-card">
+              <div className="fb-binary-icon">
+                <IconArchive size={36} />
+              </div>
+              <div className="fb-binary-title" title={selectedBasename}>{selectedBasename}</div>
+              <div className="fb-binary-meta">
+                {totalSize > 0 && <span>{formatFileSize(totalSize)}</span>}
+                <span>{getMimeType(selectedFile)}</span>
+              </div>
+              <div className="fb-binary-desc">
+                This binary file cannot be previewed directly in the editor.
+              </div>
+              <div className="fb-binary-actions">
+                <a href={downloadMediaUrl} download={selectedBasename} className="fb-binary-download-btn">
+                  <IconDownload size={14} />
+                  <span>Download File</span>
+                </a>
+                <a href={rawMediaUrl} target="_blank" rel="noopener noreferrer" className="fb-binary-open-btn">
+                  <IconExternalLink size={13} />
+                  <span>Open Raw</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return null;
   };
 
@@ -454,6 +555,10 @@ export default function FileBrowserModal({ open, onClose, runnerId, initialPath 
                   <IconImage />
                 ) : isVideoFileName(entry.name) ? (
                   <IconVideo />
+                ) : isPdfFileName(entry.name) ? (
+                  <IconFilePdf />
+                ) : isBinaryNonPreviewFileName(entry.name) ? (
+                  <IconArchive size={16} />
                 ) : (
                   <IconFile />
                 )}

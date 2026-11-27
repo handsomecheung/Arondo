@@ -9,8 +9,10 @@ import { getMimeType } from "./media-types";
 export {
   getMimeType,
   isImageFileName,
+  isPdfFileName,
   isVideoFileName,
   isAudioFileName,
+  isBinaryNonPreviewFileName,
   isMediaFileName,
 } from "./media-types";
 

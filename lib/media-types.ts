@@ -33,6 +33,19 @@ const MIME_MAP: Record<string, string> = {
   ".zip": "application/zip",
   ".tar": "application/x-tar",
   ".gz": "application/gzip",
+  ".tgz": "application/gzip",
+  ".bz2": "application/x-bzip2",
+  ".xz": "application/x-xz",
+  ".7z": "application/x-7z-compressed",
+  ".rar": "application/vnd.rar",
+  ".wasm": "application/wasm",
+  ".sqlite": "application/vnd.sqlite3",
+  ".sqlite3": "application/vnd.sqlite3",
+  ".db": "application/octet-stream",
+  ".bin": "application/octet-stream",
+  ".exe": "application/vnd.microsoft.portable-executable",
+  ".dmg": "application/x-apple-diskimage",
+  ".iso": "application/x-iso9660-image",
 };
 
 export function getFileExtension(filename: string): string {
@@ -50,6 +63,10 @@ export function isImageFileName(filename: string): boolean {
   return [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico"].includes(ext);
 }
 
+export function isPdfFileName(filename: string): boolean {
+  return getFileExtension(filename) === ".pdf";
+}
+
 export function isVideoFileName(filename: string): boolean {
   const ext = getFileExtension(filename);
   return [".mp4", ".webm", ".mov", ".m4v", ".mkv", ".ogg"].includes(ext);
@@ -60,6 +77,17 @@ export function isAudioFileName(filename: string): boolean {
   return [".mp3", ".wav", ".ogg", ".m4a", ".aac", ".flac"].includes(ext);
 }
 
+export function isBinaryNonPreviewFileName(filename: string): boolean {
+  const ext = getFileExtension(filename);
+  const binaryExtensions = [
+    ".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar",
+    ".exe", ".dll", ".so", ".dylib", ".bin", ".iso", ".dmg", ".pkg",
+    ".deb", ".rpm", ".apk", ".ipa", ".wasm", ".class", ".pyc", ".o", ".a",
+    ".sqlite", ".sqlite3", ".db",
+  ];
+  return binaryExtensions.includes(ext);
+}
+
 export function isMediaFileName(filename: string): boolean {
-  return isImageFileName(filename) || isVideoFileName(filename) || isAudioFileName(filename);
+  return isImageFileName(filename) || isVideoFileName(filename) || isAudioFileName(filename) || isPdfFileName(filename);
 }
