@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const skillsCLIVersion = "1.9.0"
+const skillsCLIVersion = "latest"
 
 var skillInstallMu sync.Mutex
 var skillNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)

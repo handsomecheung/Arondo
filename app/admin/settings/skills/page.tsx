@@ -15,6 +15,7 @@ import {
   groupSkillInstallResults,
   skillInstallGroup,
   skillInstallError,
+  splitSkillNames,
   type SkillInstallInput,
   type SkillInstallJob,
 } from "@/lib/skills";
@@ -32,6 +33,8 @@ export default function SkillsPage() {
   const [skill, setSkill] = useState("");
   const [replace, setReplace] = useState(false);
   const [jobs, setJobs] = useState<SkillInstallJob[]>([]);
+  const [discoveredSkills, setDiscoveredSkills] = useState<Array<{ name: string; description: string }>>([]);
+  const [discovering, setDiscovering] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -101,6 +104,56 @@ export default function SkillsPage() {
     };
   }, [running]);
 
+  async function discoverSkills(sourceInput: string) {
+    const trimmed = sourceInput.trim();
+    if (!trimmed || trimmed.startsWith("/") || trimmed.startsWith("-")) {
+      setDiscoveredSkills([]);
+      return;
+    }
+    setDiscovering(true);
+    try {
+      const response = await settingsRequest<{ skills?: Array<{ name: string; description: string }>; error?: string }>(
+        `/api/skills/list?source=${encodeURIComponent(trimmed)}`,
+      );
+      if (response.skills && response.skills.length > 0) {
+        setDiscoveredSkills(response.skills);
+        // If skill name is empty, auto-select if only 1 skill is found
+        if (!skill.trim() && response.skills.length === 1) {
+          setSkill(response.skills[0].name);
+        }
+      } else {
+        setDiscoveredSkills([]);
+      }
+    } catch {
+      setDiscoveredSkills([]);
+    } finally {
+      setDiscovering(false);
+    }
+  }
+
+  function toggleSkillSelection(name: string) {
+    const current = splitSkillNames(skill);
+    if (current.includes(name)) {
+      setSkill(current.filter((s) => s !== name).join(", "));
+    } else {
+      setSkill([...current, name].join(", "));
+    }
+  }
+
+  function toggleSelectAllDiscovered() {
+    const current = splitSkillNames(skill);
+    const allDiscovered = discoveredSkills.map((s) => s.name);
+    const allSelected = allDiscovered.every((name) => current.includes(name));
+    if (allSelected) {
+      // Unselect all discovered
+      setSkill(current.filter((name) => !allDiscovered.includes(name)).join(", "));
+    } else {
+      // Select all discovered
+      const combined = Array.from(new Set([...current, ...allDiscovered]));
+      setSkill(combined.join(", "));
+    }
+  }
+
   const targets = runners.flatMap((runner) => {
     const agents = availableAgents(runner)
       .filter((group) => selected[runner.id]?.includes(group.id))
@@ -146,7 +199,7 @@ export default function SkillsPage() {
 
   function selectFailed(job: SkillInstallJob) {
     setSource(job.source);
-    setSkill(job.skill);
+    setSkill(job.skill ?? job.skills?.join(", ") ?? "");
     setReplace(job.replace);
     setSelected(
       Object.fromEntries(
@@ -216,8 +269,16 @@ export default function SkillsPage() {
               <input
                 id="skill-source"
                 value={source}
-                onChange={(event) => setSource(event.target.value)}
-                placeholder="owner/repo, Git URL, or /absolute/path/on/runner"
+                onChange={(event) => {
+                  setSource(event.target.value);
+                  setDiscoveredSkills([]);
+                }}
+                onBlur={(event) => {
+                  if (event.target.value.trim() && !skill.trim()) {
+                    void discoverSkills(event.target.value);
+                  }
+                }}
+                placeholder="owner/repo or Git repository URL"
                 spellCheck={false}
                 autoCapitalize="none"
                 autoCorrect="off"
@@ -225,11 +286,44 @@ export default function SkillsPage() {
                 style={settingsInputStyle}
               />
             </SettingsField>
+            {discovering && <p className={local.hint}>Discovering skills in repository…</p>}
+            {!discovering && discoveredSkills.length > 0 && (
+              <div className={local.discovery}>
+                <div className={local.discoveryHeader}>
+                  <span className={local.hint}>Discovered skills in this repository:</span>
+                  <button
+                    type="button"
+                    className={local.selectAllBtn}
+                    onClick={toggleSelectAllDiscovered}
+                  >
+                    {discoveredSkills.every((item) => splitSkillNames(skill).includes(item.name))
+                      ? "Deselect all"
+                      : "Select all"}
+                  </button>
+                </div>
+                <div className={local.discoveryChips}>
+                  {discoveredSkills.map((item) => {
+                    const selectedSkill = splitSkillNames(skill).includes(item.name);
+                    return (
+                      <button
+                        key={item.name}
+                        type="button"
+                        className={`${local.skillChip} ${selectedSkill ? local.skillChipActive : ""}`}
+                        onClick={() => toggleSkillSelection(item.name)}
+                        title={item.description}
+                      >
+                        {selectedSkill ? "✓ " : ""}{item.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <SettingsField label="Skill name">
               <input
                 value={skill}
                 onChange={(event) => setSkill(event.target.value)}
-                placeholder="The name in SKILL.md, e.g. opendesign"
+                placeholder="Skill names, e.g. skill-a, skill-b"
                 spellCheck={false}
                 autoCapitalize="none"
                 autoCorrect="off"
@@ -238,9 +332,8 @@ export default function SkillsPage() {
               />
             </SettingsField>
             <p className={local.hint}>
-              Installs for the runner&apos;s user across all projects. Local
-              paths refer to the selected runner. Each runner needs Node.js
-              22.20+, npm, and npx; Git sources also need Git.
+              Installs for the runner&apos;s user across all projects. Each
+              runner needs Node.js 22.20+, npm, and npx, plus Git.
             </p>
             <h2>Runners &amp; agents</h2>
             <p className={local.hint}>

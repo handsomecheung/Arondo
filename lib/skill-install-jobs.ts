@@ -5,6 +5,7 @@ import { getConfigDir } from "./config";
 import { writeJsonAtomic, withFileLock } from "./fileLock";
 import { runnerManager } from "./runner-manager";
 import {
+  splitSkillNames,
   uniqueSkillInstallAgents,
   type SkillInstallInput,
   type SkillInstallJob,
@@ -102,8 +103,14 @@ export async function createSkillInstallJob(
       "A skill installation is already running on a selected runner.",
     );
   }
+  const skills = input.skills && input.skills.length
+    ? splitSkillNames(input.skills)
+    : splitSkillNames(input.skill ?? "");
+  const skillLabel = skills.join(", ");
   const job: SkillInstallJob = {
     ...input,
+    skill: skillLabel,
+    skills,
     id: randomUUID(),
     createdAt: Date.now(),
     results: input.targets.flatMap((target) =>
@@ -137,34 +144,54 @@ export async function createSkillInstallJob(
         (result) => result.runnerId === target.runnerId,
       );
       try {
-        const response: {
-          results: {
-            agent: string;
-            status: "success" | "skipped" | "failed";
-            output: string;
-          }[];
-        } = await runnerManager.sendRequest(
-          target.runnerId,
-          "skills.install",
-          {
-            source: input.source,
-            skill: input.skill,
-            replace: input.replace,
-            agents: target.agents,
-          },
-          (target.agents.length * 125 + 10) * 1000,
-        );
-        for (const result of results) {
-          const received = response.results?.find(
-            (entry) => entry.agent === result.agent,
+        const aggregatedOutputs: Record<string, string[]> = {};
+        const aggregatedStatuses: Record<string, ("success" | "skipped" | "failed")[]> = {};
+        for (const agent of target.agents) {
+          aggregatedOutputs[agent] = [];
+          aggregatedStatuses[agent] = [];
+        }
+
+        for (const singleSkill of skills) {
+          const response: {
+            results: {
+              agent: string;
+              status: "success" | "skipped" | "failed";
+              output: string;
+            }[];
+          } = await runnerManager.sendRequest(
+            target.runnerId,
+            "skills.install",
+            {
+              source: input.source,
+              skill: singleSkill,
+              replace: input.replace,
+              agents: target.agents,
+            },
+            (target.agents.length * 125 + 10) * 1000,
           );
-          result.status =
-            received?.status === "success" || received?.status === "skipped"
+
+          for (const agent of target.agents) {
+            const received = response.results?.find((entry) => entry.agent === agent);
+            const status = received?.status === "success" || received?.status === "skipped"
               ? received.status
               : "failed";
-          result.output =
-            received?.output ??
-            "Runner returned no installation result for this agent.";
+            aggregatedStatuses[agent].push(status);
+            const out = received?.output ?? "Runner returned no installation result for this agent.";
+            aggregatedOutputs[agent].push(skills.length > 1 ? `[${singleSkill}] ${out}` : out);
+          }
+        }
+
+        for (const result of results) {
+          const statuses = aggregatedStatuses[result.agent] || [];
+          const outputs = aggregatedOutputs[result.agent] || [];
+          if (statuses.some((s) => s === "failed")) {
+            result.status = "failed";
+          } else if (statuses.every((s) => s === "skipped")) {
+            result.status = "skipped";
+          } else {
+            result.status = "success";
+          }
+          result.output = outputs.join("\n");
         }
       } catch (error) {
         for (const result of results) {

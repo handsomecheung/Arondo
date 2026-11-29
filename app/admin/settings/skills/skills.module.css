@@ -32,6 +32,64 @@
   margin-bottom: 4px;
 }
 
+.discovery {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.discoveryHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.selectAllBtn {
+  font-size: 12px;
+  padding: 4px 8px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.selectAllBtn:hover {
+  background: var(--bg-elevated);
+}
+
+.discoveryChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.skillChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  cursor: pointer;
+  font-size: 13px;
+  transition: all 0.15s ease;
+}
+
+.skillChip:hover {
+  border-color: var(--accent);
+  background: var(--bg-elevated);
+}
+
+.skillChipActive {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
+
 .runners {
   display: grid;
   gap: 12px;

@@ -1,4 +1,4 @@
-export const SKILLS_CLI_VERSION = "1.9.0";
+export const SKILLS_CLI_VERSION = "latest";
 
 export const SKILL_AGENTS = [
   { binary: "codex", id: "codex", name: "Codex" },
@@ -64,7 +64,8 @@ export interface SkillTarget {
 
 export interface SkillInstallInput {
   source: string;
-  skill: string;
+  skill?: string;
+  skills?: string[];
   replace: boolean;
   targets: SkillTarget[];
 }
@@ -101,6 +102,54 @@ export function groupSkillInstallResults(results: SkillInstallResult[]) {
   return [...groups.values()];
 }
 
+export function isGitHubOrGitSource(source: string): boolean {
+  const trimmed = source.trim();
+  if (!trimmed || trimmed.startsWith("-") || trimmed.startsWith("/") || /[\x00-\x1f]/.test(trimmed)) {
+    return false;
+  }
+  return true;
+}
+
+export function parseSkillsListOutput(output: string): Array<{ name: string; description: string }> {
+  const clean = output.replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, "").replace(/\r/g, "");
+  const marker = "Available Skills";
+  const idx = clean.indexOf(marker);
+  if (idx === -1) return [];
+  const lines = clean.slice(idx + marker.length).split("\n");
+  const skills: Array<{ name: string; description: string }> = [];
+  let current: { name: string; description: string } | null = null;
+  for (const line of lines) {
+    const trimmed = line.replace(/^[│\s]+/, "").trimEnd();
+    if (!trimmed || trimmed.startsWith("Use --skill") || trimmed.startsWith("└")) continue;
+    const matchName = line.match(/^[│\s]{2,6}([a-zA-Z0-9][a-zA-Z0-9._-]*)\s*$/);
+    if (matchName && !trimmed.includes(" ")) {
+      if (current) skills.push(current);
+      current = { name: matchName[1], description: "" };
+    } else if (current) {
+      if (current.description) current.description += " " + trimmed;
+      else current.description = trimmed;
+    }
+  }
+  if (current) skills.push(current);
+  return skills;
+}
+
+export function splitSkillNames(skillInput: string | string[]): string[] {
+  if (Array.isArray(skillInput)) {
+    return Array.from(new Set(skillInput.map((s) => s.trim()).filter(Boolean)));
+  }
+  if (!skillInput || typeof skillInput !== "string") return [];
+  const parts = skillInput
+    .split(/[,\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return Array.from(new Set(parts));
+}
+
+export function isSkillNameValid(name: string): boolean {
+  return /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(name);
+}
+
 export function skillInstallError(
   input: SkillInstallInput,
 ): string | undefined {
@@ -109,15 +158,16 @@ export function skillInstallError(
     !input.source.trim() ||
     input.source.length > 2048 ||
     /[\x00-\x1f]/.test(input.source) ||
-    input.source.trim().startsWith("-")
+    input.source.trim().startsWith("-") ||
+    input.source.trim().startsWith("/")
   ) {
-    return "Enter a repository URL, owner/repo, or an absolute path on the runner.";
+    return "Enter a repository URL or owner/repo (e.g. handsomecheung/arondo).";
   }
-  if (
-    typeof input.skill !== "string" ||
-    !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(input.skill)
-  ) {
-    return "Enter the skill name from SKILL.md (letters, numbers, dots, underscores, or hyphens).";
+  const skills = input.skills
+    ? splitSkillNames(input.skills)
+    : splitSkillNames(input.skill ?? "");
+  if (skills.length === 0 || skills.some((name) => !isSkillNameValid(name))) {
+    return "Enter valid skill name(s) from SKILL.md (letters, numbers, dots, underscores, or hyphens).";
   }
   if (
     typeof input.replace !== "boolean" ||

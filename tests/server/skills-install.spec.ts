@@ -136,6 +136,7 @@ test("skill installation is admin-only and validates targets and source before d
     null,
     {},
     { ...input, source: "--all" },
+    { ...input, source: "/local/path" },
     { ...input, skill: "../escape" },
     { ...input, skill: "*" },
     { ...input, targets: [] },
@@ -185,7 +186,7 @@ test("mobile UI installs once per location, retains partial results, and skips r
   await expect(
     group.getByRole("checkbox", { name: "Claude Code", exact: true }),
   ).toBeChecked();
-  const source = `/local source/$(touch injected);OpenDesign`;
+  const source = `owner/repo-$(touch injected);OpenDesign`;
   await page.getByRole("textbox", { name: "Skill source" }).fill(source);
   await page.getByRole("textbox", { name: "Skill name" }).fill("OpenDesign");
   await page.getByRole("button", { name: /^Install to/ }).click();
