@@ -28,6 +28,10 @@ export function sortSessionsForSidebar(sessions: Session[]): Session[] {
       if (aCompleted !== bCompleted) return bCompleted - aCompleted;
     }
 
+    const aRunning = a.status === "running" || a.status === "script-running";
+    const bRunning = b.status === "running" || b.status === "script-running";
+    if (aRunning !== bRunning) return aRunning ? -1 : 1;
+
     const aPinned = a.pinnedAt ? new Date(a.pinnedAt).getTime() : 0;
     const bPinned = b.pinnedAt ? new Date(b.pinnedAt).getTime() : 0;
     if (aPinned !== bPinned) return bPinned - aPinned;
