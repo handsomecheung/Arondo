@@ -153,6 +153,7 @@ func (c *Client) sendRegister() error {
 		"capabilities": []string{
 			"runner.update",
 			"skills.install",
+			"skills.list",
 			"exec.agent", "exec.script", "exec.cancel",
 			"exec.inputWait",
 			"pty.input", "pty.resize",

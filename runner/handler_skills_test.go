@@ -190,3 +190,61 @@ func TestSkillInstallationRequiresSuccessfulCLIReport(t *testing.T) {
 		t.Fatal("empty successful CLI exit was accepted")
 	}
 }
+
+func TestListInstalledSkills(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	bin := t.TempDir()
+	script := `#!/usr/bin/env bash
+if [[ "$1" == "--yes" && "$3" == "list" && "$4" == "-g" && "$5" == "--json" ]]; then
+  printf '[{"name":"my-test-skill","path":"/home/test/.agents/skills/my-test-skill","scope":"global","agents":["Codex"]}]\n'
+  exit 0
+fi
+printf 'unexpected arguments: %s\n' "$*" >&2
+exit 1
+`
+	if err := os.WriteFile(filepath.Join(bin, "npx"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	skills, raw, err := listInstalledSkills(make(chan struct{}))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(skills) != 1 || skills[0].Name != "my-test-skill" {
+		t.Fatalf("unexpected skills result: %+v", skills)
+	}
+	if !strings.Contains(raw, "my-test-skill") {
+		t.Fatalf("raw output missing skill: %q", raw)
+	}
+}
+
+func TestListInstalledSkillsLargeOutput(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	bin := t.TempDir()
+	script := `#!/usr/bin/env bash
+printf '['
+for i in $(seq 1 300); do
+  if [[ $i -gt 1 ]]; then printf ','; fi
+  printf '{"name":"skill-%d","path":"/path/to/skill-%d","scope":"global","agents":["Codex","Claude"]}' "$i" "$i"
+done
+printf ']\n'
+`
+	if err := os.WriteFile(filepath.Join(bin, "npx"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	skills, raw, err := listInstalledSkills(make(chan struct{}))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(skills) != 300 {
+		t.Fatalf("expected 300 skills, got %d", len(skills))
+	}
+	if len(raw) < 25000 {
+		t.Fatalf("expected large raw output, got %d bytes", len(raw))
+	}
+}

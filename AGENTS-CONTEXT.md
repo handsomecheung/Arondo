@@ -146,6 +146,8 @@ app/
     skills/
       install/
         route.ts        # Admin-only GET: installation history; POST: start a background skill installation
+      installed/
+        route.ts        # Admin-only GET: fetch globally installed skills for a specific runner via runner skills.list
     tasks/
       route.ts        # GET: list all tasks (active + retained, excluding tasks belonging to hidden automation sessions or archived sessions)
       kill/
@@ -328,6 +330,7 @@ All messages use a JSON envelope: `{ id, type, method, payload }`.
 | `rules.sync` | S→R request | Write global agent rules block into `~/.gemini/GEMINI.md`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`, and `~/.pi/agent/AGENTS.md` |
 | `rules.remove` | S→R request | Strip the previously synced rules block from the same five files |
 | `skills.install` | S→R request | Install a named skill globally with Skills CLI (`skills@latest`); deduplicated locations, success/skipped/failed results, explicit replacement policy |
+| `skills.list` | S→R request | Query globally installed skills on the runner (`npx skills list -g --json`) |
 | `info.fetch` | S→R request | Request quota/info fetch for an agent binary on the runner (includes `method: "AUTO" \| "LLM"`) |
 | `quota.interactiveStep` | R→S request | Runner sends captured terminal screen during LLM interactive quota loop; server returns action decision (`need_action` with keysToSend, `quota_extracted`, `failed`) |
 | `quota.update` | R→S event | Runner reports parsed quota data to server |

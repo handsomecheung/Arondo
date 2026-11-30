@@ -59,6 +59,8 @@ Skills are installed globally for the Runner's operating-system user using `npx 
 
 Installation history and logs are stored on the **server** in `${ARONDO_CONFIG_DIR}/skill-installations/<jobId>.json` (default `~/.arondo/skill-installations/<jobId>.json`). Each result contains its log in `results[].output`. When a new job is created, history retains the latest 20 jobs plus any older jobs still running. Select or enter the `name`(s) declared in `SKILL.md`.
 
+You can also inspect globally installed skills across Runners under **Installed global skills**: click any Runner to query its installed skills (`npx skills list -g`), filter by name, source, or agent, refresh in-place, or view raw CLI output.
+
 ### Scripts & Fallback Terminal
 
 - **Quick Scripts (`!`)**: Type `!` in chat or use **Run Script** on a Project Page to run shell commands and scripts concurrently in a PTY. Frequently used commands are saved per project for quick access.

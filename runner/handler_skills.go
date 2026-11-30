@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -194,4 +195,93 @@ func (b *skillOutput) Write(p []byte) (int, error) {
 		b.text = b.text[len(b.text)-max:]
 	}
 	return len(p), nil
+}
+
+type installedSkillItem struct {
+	Name        string   `json:"name"`
+	Path        string   `json:"path"`
+	Scope       string   `json:"scope,omitempty"`
+	Agents      []string `json:"agents,omitempty"`
+	Source      string   `json:"source,omitempty"`
+	SourceURL   string   `json:"sourceUrl,omitempty"`
+	SourceType  string   `json:"sourceType,omitempty"`
+	RenamedFrom *string  `json:"renamedFrom,omitempty"`
+	Status      string   `json:"status,omitempty"`
+}
+
+func (h *Handler) handleSkillsList(msg *Message) {
+	h.taskManager.activity.retainProcess()
+	go func() {
+		defer h.taskManager.activity.end()
+		skills, raw, err := listInstalledSkills(h.client.done)
+		if err != nil {
+			h.sendError(msg.ID, "SKILLS_LIST_FAILED", err.Error())
+			return
+		}
+		h.sendResponse(msg.ID, map[string]any{
+			"skills": skills,
+			"raw":    raw,
+		})
+	}()
+}
+
+func listInstalledSkills(done <-chan struct{}) ([]installedSkillItem, string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Minute)
+	defer cancel()
+	go func() {
+		select {
+		case <-done:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+
+	cmd := exec.CommandContext(ctx, "npx", "--yes", "skills@"+skillsCLIVersion, "list", "-g", "--json")
+	cmd.Dir = home
+	cmd.Env = append(os.Environ(), "NO_COLOR=1", "DISABLE_TELEMETRY=1", "GIT_TERMINAL_PROMPT=0", "npm_config_update_notifier=false")
+	cmd.WaitDelay = 2 * time.Second
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+
+	var output bytes.Buffer
+	var diagnostics bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &output, &diagnostics
+	cmdErr := cmd.Run()
+	rawText := strings.TrimSpace(output.String())
+	if rawText == "" && diagnostics.Len() > 0 {
+		rawText = strings.TrimSpace(diagnostics.String())
+	}
+
+	if cmdErr != nil {
+		errMsg := strings.TrimSpace(diagnostics.String() + "\n" + output.String())
+		if errMsg == "" {
+			errMsg = cmdErr.Error()
+		}
+		return nil, rawText, fmt.Errorf("failed to list skills: %s", errMsg)
+	}
+
+	rawBytes := output.Bytes()
+	jsonBytes := extractJSONArray(rawBytes)
+
+	var skills []installedSkillItem
+	if err := json.Unmarshal(jsonBytes, &skills); err != nil {
+		return []installedSkillItem{}, rawText, nil
+	}
+	if skills == nil {
+		skills = []installedSkillItem{}
+	}
+	return skills, rawText, nil
+}
+
+func extractJSONArray(data []byte) []byte {
+	start := bytes.IndexByte(data, '[')
+	end := bytes.LastIndexByte(data, ']')
+	if start != -1 && end != -1 && end > start {
+		return data[start : end+1]
+	}
+	return data
 }

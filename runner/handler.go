@@ -79,6 +79,8 @@ func (h *Handler) handleRequest(msg *Message) {
 		h.handleRulesSync(msg)
 	case "skills.install":
 		h.handleSkillsInstall(msg)
+	case "skills.list":
+		h.handleSkillsList(msg)
 	case "rules.remove":
 		h.handleRulesRemove(msg)
 	case "info.fetch":

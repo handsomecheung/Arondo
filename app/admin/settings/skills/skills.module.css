@@ -173,3 +173,150 @@
   font-size: 11px;
   background: var(--bg-elevated);
 }
+
+.runnerTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+
+.runnerTab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+  min-width: 140px;
+}
+
+.runnerTab:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--bg-elevated);
+}
+
+.runnerTabActive {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
+
+.runnerTabActive .tabSubtitle,
+.runnerTabActive .tabStatus {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.tabTitle {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.tabSubtitle {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.tabStatus {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.installedContainer {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.installedToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.searchWrapper {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.searchInput {
+  width: 100%;
+  padding: 6px 10px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: inherit;
+}
+
+.installedActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.skillsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
+}
+
+.skillItemCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  overflow-wrap: anywhere;
+}
+
+.skillItemHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.skillItemName {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.skillItemSource {
+  font-size: 12px;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.skillItemPath {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: monospace;
+}
+
+.agentBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.agentBadge {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+

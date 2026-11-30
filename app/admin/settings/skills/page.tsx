@@ -21,6 +21,26 @@ import {
 } from "@/lib/skills";
 import type { Runner } from "../settings-data";
 
+export interface InstalledSkill {
+  name: string;
+  path: string;
+  scope?: string;
+  agents?: string[];
+  source?: string;
+  sourceUrl?: string;
+  sourceType?: string;
+  renamedFrom?: string | null;
+  status?: string;
+}
+
+interface RunnerSkillsData {
+  loading: boolean;
+  error?: string;
+  skills?: InstalledSkill[];
+  raw?: string;
+  fetchedAt?: number;
+}
+
 function availableAgents(runner: Runner) {
   return availableSkillInstallGroups(runner.agents);
 }
@@ -39,6 +59,48 @@ export default function SkillsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [activeRunnerId, setActiveRunnerId] = useState<string | null>(null);
+  const [runnerSkillsMap, setRunnerSkillsMap] = useState<Record<string, RunnerSkillsData>>({});
+  const [skillFilter, setSkillFilter] = useState("");
+
+  async function fetchInstalledSkills(runnerId: string) {
+    setRunnerSkillsMap((prev) => ({
+      ...prev,
+      [runnerId]: { loading: true, error: undefined, skills: prev[runnerId]?.skills, raw: prev[runnerId]?.raw },
+    }));
+    try {
+      const data = await settingsRequest<{
+        runnerId: string;
+        runnerName: string;
+        skills: InstalledSkill[];
+        raw: string;
+      }>(`/api/skills/installed?runnerId=${encodeURIComponent(runnerId)}`);
+      setRunnerSkillsMap((prev) => ({
+        ...prev,
+        [runnerId]: {
+          loading: false,
+          skills: data.skills,
+          raw: data.raw,
+          fetchedAt: Date.now(),
+        },
+      }));
+    } catch (err) {
+      setRunnerSkillsMap((prev) => ({
+        ...prev,
+        [runnerId]: {
+          loading: false,
+          error: err instanceof Error ? err.message : String(err),
+        },
+      }));
+    }
+  }
+
+  function handleSelectRunner(runnerId: string) {
+    setActiveRunnerId(runnerId);
+    if (!runnerSkillsMap[runnerId]?.skills && !runnerSkillsMap[runnerId]?.loading) {
+      void fetchInstalledSkills(runnerId);
+    }
+  }
 
   async function refresh() {
     setError("");
@@ -465,6 +527,165 @@ export default function SkillsPage() {
             {error}
           </p>
         )}
+      </section>
+      <section className={styles.section} aria-label="Installed global skills">
+        <h2>Installed global skills</h2>
+        <p className={local.hint}>
+          Click a runner below to inspect its installed global skills via{" "}
+          <code>npx skills list -g</code>.
+        </p>
+        {!runners.length && !loading && (
+          <p className={local.hint}>No runners registered.</p>
+        )}
+        <div className={local.runnerTabs}>
+          {runners.map((runner) => {
+            const data = runnerSkillsMap[runner.id];
+            const isActive = activeRunnerId === runner.id;
+            return (
+              <button
+                key={runner.id}
+                type="button"
+                className={`${local.runnerTab} ${isActive ? local.runnerTabActive : ""}`}
+                onClick={() => handleSelectRunner(runner.id)}
+              >
+                <div className={local.tabTitle}>{runner.name}</div>
+                <div className={local.tabSubtitle}>{runner.hostname}</div>
+                <div className={local.tabStatus}>
+                  {!runner.connected
+                    ? "Disconnected"
+                    : data?.loading
+                      ? "Checking skills…"
+                      : data?.skills
+                        ? `${data.skills.length} skills installed`
+                        : "Click to check"}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {activeRunnerId && (() => {
+          const activeRunner = runners.find((r) => r.id === activeRunnerId);
+          const data = runnerSkillsMap[activeRunnerId];
+          if (!activeRunner) return null;
+
+          if (data?.loading) {
+            return (
+              <div className={local.installedContainer}>
+                <p role="status">
+                  Executing <code>npx skills list -g</code> on {activeRunner.name}…
+                </p>
+              </div>
+            );
+          }
+
+          if (data?.error) {
+            return (
+              <div className={local.installedContainer}>
+                <p role="alert" style={{ color: "var(--error)" }}>
+                  {data.error}
+                </p>
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => void fetchInstalledSkills(activeRunner.id)}
+                  >
+                    Retry
+                  </button>
+                </div>
+              </div>
+            );
+          }
+
+          if (data?.skills) {
+            const filtered = data.skills.filter((item) => {
+              const query = skillFilter.toLowerCase().trim();
+              if (!query) return true;
+              return (
+                item.name.toLowerCase().includes(query) ||
+                (item.source && item.source.toLowerCase().includes(query)) ||
+                (item.agents && item.agents.some((a) => a.toLowerCase().includes(query)))
+              );
+            });
+
+            return (
+              <div className={local.installedContainer}>
+                <div className={local.installedToolbar}>
+                  <div className={local.searchWrapper}>
+                    <input
+                      type="search"
+                      className={local.searchInput}
+                      placeholder="Filter installed skills…"
+                      value={skillFilter}
+                      onChange={(e) => setSkillFilter(e.target.value)}
+                    />
+                  </div>
+                  <div className={local.installedActions}>
+                    <span className={local.hint}>
+                      {filtered.length === data.skills.length
+                        ? `${data.skills.length} skill${data.skills.length === 1 ? "" : "s"}`
+                        : `${filtered.length} of ${data.skills.length} skills`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void fetchInstalledSkills(activeRunner.id)}
+                      disabled={!activeRunner.connected || data.loading}
+                    >
+                      Refresh
+                    </button>
+                  </div>
+                </div>
+
+                {filtered.length === 0 ? (
+                  <p className={local.hint}>
+                    {data.skills.length === 0
+                      ? `No global skills installed on ${activeRunner.name}.`
+                      : "No matching skills found."}
+                  </p>
+                ) : (
+                  <div className={local.skillsGrid}>
+                    {filtered.map((item) => (
+                      <div key={item.name} className={local.skillItemCard}>
+                        <div className={local.skillItemHeader}>
+                          <span className={local.skillItemName}>{item.name}</span>
+                          {item.source && (
+                            <span
+                              className={local.skillItemSource}
+                              title={item.sourceUrl || item.source}
+                            >
+                              {item.source}
+                            </span>
+                          )}
+                        </div>
+                        <div className={local.skillItemPath} title={item.path}>
+                          {item.path}
+                        </div>
+                        {item.agents && item.agents.length > 0 && (
+                          <div className={local.agentBadges}>
+                            {item.agents.map((agent) => (
+                              <span key={agent} className={local.agentBadge}>
+                                {agent}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {data.raw && (
+                  <details>
+                    <summary>View raw command output</summary>
+                    <pre className={local.log}>{data.raw}</pre>
+                  </details>
+                )}
+              </div>
+            );
+          }
+
+          return null;
+        })()}
       </section>
       <section className={styles.section} aria-label="Installation history">
         <h2>Installation history</h2>
