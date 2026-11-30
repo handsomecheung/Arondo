@@ -216,7 +216,7 @@ func pctToFloat(pct string) *float64 {
 
 func floatPtr(v float64) *float64 { return &v }
 
-// parseDurationTimestamp converts a duration string like "107h 56m" to a Unix
+// parseDurationTimestamp converts a duration string like "2d 16h 11m", "107h 56m", or "30m" to a Unix
 // timestamp representing now + that duration. Returns nil for empty/invalid input.
 func parseDurationTimestamp(s string) *int64 {
 	s = strings.TrimSpace(s)
@@ -224,17 +224,25 @@ func parseDurationTimestamp(s string) *int64 {
 		return nil
 	}
 	m := durationRe.FindStringSubmatch(s)
-	if m == nil || (m[1] == "" && m[2] == "") {
+	if m == nil || (m[1] == "" && m[2] == "" && m[3] == "" && m[4] == "") {
 		return nil
 	}
 	var total int64
 	if m[1] != "" {
-		h, _ := strconv.ParseInt(m[1], 10, 64)
-		total += h * 3600
+		d, _ := strconv.ParseInt(m[1], 10, 64)
+		total += d * 86400
 	}
 	if m[2] != "" {
-		min, _ := strconv.ParseInt(m[2], 10, 64)
+		h, _ := strconv.ParseInt(m[2], 10, 64)
+		total += h * 3600
+	}
+	if m[3] != "" {
+		min, _ := strconv.ParseInt(m[3], 10, 64)
 		total += min * 60
+	}
+	if m[4] != "" {
+		sec, _ := strconv.ParseInt(m[4], 10, 64)
+		total += sec
 	}
 	ts := time.Now().Unix() + total
 	return &ts
@@ -303,7 +311,7 @@ func ampmToHour(hour int, ampm string) int {
 }
 
 var (
-	durationRe       = regexp.MustCompile(`^(?:(\d+)h)?\s*(?:(\d+)m)?$`)
+	durationRe       = regexp.MustCompile(`^(?:(\d+)\s*d(?:ays?)?)?\s*(?:(\d+)\s*h(?:ours?)?)?\s*(?:(\d+)\s*m(?:in(?:ute)?s?)?)?\s*(?:(\d+)\s*s(?:ec(?:ond)?s?)?)?$`)
 	resetsTimezoneRe = regexp.MustCompile(`\(([^)]+)\)`)
 	resetsDateRe     = regexp.MustCompile(`^(\w{3}) (\d{1,2})(?:,| at) (\d{1,2})(?::(\d{2}))?(am|pm)`)
 	resetsTimeRe     = regexp.MustCompile(`^(\d{1,2})(?::(\d{2}))?(am|pm)`)

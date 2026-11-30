@@ -48,8 +48,6 @@ interface AntigravityQuota extends BaseQuotaEntry {
   OtherWeeklyResetsAt?: number | null;
   OtherHourRemain?: number | null;
   OtherHourResetsAt?: number | null;
-  ArgonWeeklyRemain?: number | null;
-  ArgonWeeklyResetsAt?: number | null;
 }
 
 interface CodexQuota extends BaseQuotaEntry {

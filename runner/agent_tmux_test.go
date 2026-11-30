@@ -43,6 +43,40 @@ func TestParseResetsTimestamp(t *testing.T) {
 	}
 }
 
+func TestParseDurationTimestamp(t *testing.T) {
+	now := time.Now().Unix()
+	cases := []struct {
+		input       string
+		expectedSec int64
+	}{
+		{"2d 16h 11m", 2*86400 + 16*3600 + 11*60},
+		{"1d 19h 58m", 1*86400 + 19*3600 + 58*60},
+		{"47h 29m", 47*3600 + 29*60},
+		{"2h 53m", 2*3600 + 53*60},
+		{"30m", 30 * 60},
+		{"1d", 86400},
+		{"2 hours", 2 * 3600},
+	}
+
+	for _, c := range cases {
+		ts := parseDurationTimestamp(c.input)
+		if ts == nil {
+			t.Fatalf("parseDurationTimestamp(%q) = nil, expected %d", c.input, c.expectedSec)
+		}
+		diff := *ts - (now + c.expectedSec)
+		if math.Abs(float64(diff)) > 2 {
+			t.Fatalf("parseDurationTimestamp(%q) diff = %d, expected ~0", c.input, diff)
+		}
+	}
+
+	if ts := parseDurationTimestamp(""); ts != nil {
+		t.Fatalf("parseDurationTimestamp(\"\") = %v, want nil", *ts)
+	}
+	if ts := parseDurationTimestamp("invalid"); ts != nil {
+		t.Fatalf("parseDurationTimestamp(\"invalid\") = %v, want nil", *ts)
+	}
+}
+
 func TestParseClaudeAPIKeyStatus(t *testing.T) {
 	status, err := os.ReadFile(filepath.Join("..", "tests", "mocks", "tmux", "claude", "arondo-claude-status.key.txt"))
 	if err != nil {
@@ -83,63 +117,45 @@ func TestParseAgyQuotaLatestUsageFormat(t *testing.T) {
 	}
 }
 
-func TestParseAgyQuotaWithGemini4Argon(t *testing.T) {
+func TestParseAgyQuotaWithDays(t *testing.T) {
 	usageText := `
 GEMINI MODELS
-  Models within this group: Gemini Flash, Gemini Pro
+  Models within this group: Gemini 4 Neon, Gemini 4 Carbon, Gemini 4 Argon, Gemini 4 Hydrogen, Orchestrator (Neon), Orchestrator (Carbon), Orchestrator (Argon), Gemini 3.8 Flash
 
   Weekly Limit Remaining
-    [███████████████████████████████████████░░░░░░░░░░░] 77.69%
-    Refreshes in 109h 48m
+    [██████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░] 36.22%
+    Refreshes in 2d 16h 11m
 
   Five Hour Limit Remaining
-    [████████████████████████████████████░░░░░░░░░░░░░░] 71.78%
-    Refreshes in 3h 3m
+    [██████████████████████████████████████████████░░░░] 91.13%
+    Refreshes in 2h 53m
 
 
 CLAUDE AND GPT MODELS
-  Models within this group: Claude Opus, Claude Sonnet, GPT-OSS
+  Models within this group: Claude Opus 5.5, Claude Sonnet 5.5, GPT-OSS 120B
 
   Weekly Limit Remaining
-    [██████████████████████████████████████████████████] 99.66%
-    Refreshes in 164h 34m
+    [░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░] 0.00%
+    Refreshes in 1d 19h 58m
 
   Five Hour Limit Remaining
-    [██████████████████████████████████████████████████] 99.31%
-    Refreshes in 1h 34m
-
-
-GEMINI 4 ARGON
-  For paid Pro plans, Argon quota is separate. Higher Argon quota (included as part of the larger Gemini quota bucket) is available on Ultra plans.
-
-  Gemini 4 Argon Weekly Limit
-    [██████████████████████████████████████████████████] 100.00%
-    Quota available
+    Disabled: You have hit your weekly limit, the 5-hour limit does not currently apply.
 `
 	q := parseAgyQuota(usageText)
-	assertAgyRemain(t, "GeminiWeeklyRemain", q.GeminiWeeklyRemain, 0.7769)
-	assertAgyRemain(t, "GeminiHourRemain", q.GeminiHourRemain, 0.7178)
-	assertAgyRemain(t, "OtherWeeklyRemain", q.OtherWeeklyRemain, 0.9966)
-	assertAgyRemain(t, "OtherHourRemain", q.OtherHourRemain, 0.9931)
-	assertAgyRemain(t, "ArgonWeeklyRemain", q.ArgonWeeklyRemain, 1.0)
-	if q.ArgonWeeklyResetsAt != nil {
-		t.Fatal("available Argon quota must not have a reset timestamp")
+	if q == nil {
+		t.Fatal("expected non-nil quota")
 	}
-	if q.GeminiWeeklyResetsAt == nil || q.GeminiHourResetsAt == nil || q.OtherWeeklyResetsAt == nil || q.OtherHourResetsAt == nil {
-		t.Fatal("expected reset timestamps for non-full quotas")
+	assertAgyRemain(t, "GeminiWeeklyRemain", q.GeminiWeeklyRemain, 0.3622)
+	assertAgyRemain(t, "GeminiHourRemain", q.GeminiHourRemain, 0.9113)
+	assertAgyRemain(t, "OtherWeeklyRemain", q.OtherWeeklyRemain, 0.0)
+	if q.GeminiWeeklyResetsAt == nil {
+		t.Fatal("expected GeminiWeeklyResetsAt for duration with days")
 	}
-
-	// Also test when Argon is partially consumed with a reset timer
-	usageTextWithReset := `
-GEMINI 4 ARGON
-  Gemini 4 Argon Weekly Limit
-    [███████████████████████████████████████░░░░░░░░░░░] 85.50%
-    Refreshes in 42h 10m
-`
-	q2 := parseAgyQuota(usageTextWithReset)
-	assertAgyRemain(t, "ArgonWeeklyRemain", q2.ArgonWeeklyRemain, 0.855)
-	if q2.ArgonWeeklyResetsAt == nil {
-		t.Fatal("expected reset timestamp for consumed Argon quota")
+	if q.GeminiHourResetsAt == nil {
+		t.Fatal("expected GeminiHourResetsAt")
+	}
+	if q.OtherWeeklyResetsAt == nil {
+		t.Fatal("expected OtherWeeklyResetsAt for duration with days")
 	}
 }
 
@@ -186,6 +202,26 @@ GEMINI MODELS
 	}
 	if q.Plan != "Google AI Pro" {
 		t.Fatalf("Plan = %q, want Google AI Pro", q.Plan)
+	}
+}
+
+func TestParseAgyQuotaFallbackNil(t *testing.T) {
+	if q := parseAgyQuota(""); q != nil {
+		t.Fatalf("expected nil for empty text, got %+v", q)
+	}
+	if q := parseAgyQuota("random terminal output without quota limits"); q != nil {
+		t.Fatalf("expected nil when no quota limits parsed, got %+v", q)
+	}
+
+	// When quota < 100% but reset timestamp cannot be parsed, it should return nil (trigger fallback)
+	incompleteOutput := `
+GEMINI MODELS
+  Weekly Limit Remaining
+    [██████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░] 36.22%
+    Refreshes in unknown format
+`
+	if q := parseAgyQuota(incompleteOutput); q != nil {
+		t.Fatalf("expected nil for incomplete quota with unparsed reset, got %+v", q)
 	}
 }
 

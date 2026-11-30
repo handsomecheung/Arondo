@@ -71,8 +71,6 @@ func fetchAgyQuota(client *Client, method string) {
 		log.Printf("[quota/agy] other  weekly  refreshes : %s", fmtI(q.OtherWeeklyResetsAt))
 		log.Printf("[quota/agy] other  hour    remaining : %s", fmtF(q.OtherHourRemain))
 		log.Printf("[quota/agy] other  hour    refreshes : %s", fmtI(q.OtherHourResetsAt))
-		log.Printf("[quota/agy] argon  weekly  remaining : %s", fmtF(q.ArgonWeeklyRemain))
-		log.Printf("[quota/agy] argon  weekly  refreshes : %s", fmtI(q.ArgonWeeklyResetsAt))
 		return
 	}
 
@@ -93,8 +91,6 @@ type AgyQuota struct {
 	OtherWeeklyResetsAt  *int64
 	OtherHourRemain      *float64
 	OtherHourResetsAt    *int64
-	ArgonWeeklyRemain    *float64
-	ArgonWeeklyResetsAt  *int64
 }
 
 var (
@@ -145,8 +141,6 @@ func parseAgyQuota(text string, initialText ...string) *AgyQuota {
 			section, limitType, pendingRemain = "gemini", "", nil
 		case strings.HasSuffix(line, "MODELS") && line != "GEMINI MODELS":
 			section, limitType, pendingRemain = "other", "", nil
-		case line == "GEMINI 4 ARGON" || strings.HasPrefix(line, "GEMINI 4 ARGON"):
-			section, limitType, pendingRemain = "argon", "", nil
 		case strings.Contains(line, "Weekly Limit"):
 			limitType, pendingRemain = "weekly", nil
 		case strings.HasPrefix(line, "Five Hour Limit"):
@@ -175,7 +169,22 @@ func parseAgyQuota(text string, initialText ...string) *AgyQuota {
 			}
 		}
 	}
+	hasQuota := q.GeminiWeeklyRemain != nil || q.GeminiHourRemain != nil ||
+		q.OtherWeeklyRemain != nil || q.OtherHourRemain != nil
+	if !hasQuota {
+		return nil
+	}
+	if isAgyQuotaIncomplete(q.GeminiWeeklyRemain, q.GeminiWeeklyResetsAt) ||
+		isAgyQuotaIncomplete(q.GeminiHourRemain, q.GeminiHourResetsAt) ||
+		isAgyQuotaIncomplete(q.OtherWeeklyRemain, q.OtherWeeklyResetsAt) ||
+		isAgyQuotaIncomplete(q.OtherHourRemain, q.OtherHourResetsAt) {
+		return nil
+	}
 	return q
+}
+
+func isAgyQuotaIncomplete(remain *float64, resetsAt *int64) bool {
+	return remain != nil && *remain < 1.0 && resetsAt == nil
 }
 
 func pendingRemainOrZero(remain *float64) *float64 {
@@ -195,7 +204,5 @@ func applyAgyLimit(q *AgyQuota, section, limitType string, remain *float64, refr
 		q.OtherWeeklyRemain, q.OtherWeeklyResetsAt = remain, refresh
 	case "other+fivehour":
 		q.OtherHourRemain, q.OtherHourResetsAt = remain, refresh
-	case "argon+weekly":
-		q.ArgonWeeklyRemain, q.ArgonWeeklyResetsAt = remain, refresh
 	}
 }

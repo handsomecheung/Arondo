@@ -1239,8 +1239,6 @@ class RunnerManager {
                 OtherWeeklyResetsAt: q.otherWeeklyResetsAt ?? null,
                 OtherHourRemain: q.otherHourRemain ?? null,
                 OtherHourResetsAt: q.otherHourResetsAt ?? null,
-                ArgonWeeklyRemain: q.argonWeeklyRemain ?? null,
-                ArgonWeeklyResetsAt: q.argonWeeklyResetsAt ?? null,
               };
             } else if (agent === "claude") {
               formattedQuota = {
