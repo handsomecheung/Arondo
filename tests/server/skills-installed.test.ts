@@ -19,9 +19,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { runnerManager } from "../../lib/runner-manager";
+import {
+  getMissingSupportedAgents,
+  groupMergedSkillsByRepo,
+  LOCAL_SKILL_REPO_LABEL,
+  mergeInstalledSkillsByRunner,
+} from "../../lib/skills";
 
 async function getRoute() {
   const mod = await import("../../app/api/skills/installed/route");
+  return mod.GET;
+}
+
+async function getCacheRoute() {
+  const mod = await import("../../app/api/skills/installed/cache/route");
   return mod.GET;
 }
 
@@ -123,4 +134,141 @@ test("GET /api/skills/installed returns 500 when runner request fails", async (t
   assert.equal(res.status, 500);
   const data = await res.json();
   assert.match(data.error, /Failed to list installed skills/);
+});
+
+test("GET /api/skills/installed returns 409 when runner lacks skills.list capability", async (t) => {
+  const GET = await getRoute();
+  t.mock.method(runnerManager, "getRunner", () => ({
+    info: {
+      id: "r1",
+      name: "Old Runner",
+      connected: true,
+      capabilities: ["skills.install"],
+    },
+  }));
+  const req = new NextRequest("http://localhost/api/skills/installed?runnerId=r1", {
+    headers: { "x-arondo-token": "admin-token" },
+  });
+  const res = await GET(req);
+  assert.equal(res.status, 409);
+  const data = await res.json();
+  assert.match(data.error, /Update and restart runner/);
+});
+
+test("mergeInstalledSkillsByRunner merges skills across runners and sorts alphabetically", () => {
+  const merged = mergeInstalledSkillsByRunner([
+    {
+      runnerId: "r1",
+      runnerName: "Runner One",
+      hostname: "host-1",
+      skills: [
+        {
+          name: "zeta-skill",
+          path: "/home/a/.agents/skills/zeta-skill",
+          agents: ["Codex", "Claude Code"],
+          source: "owner/zeta",
+        },
+        {
+          name: "alpha-skill",
+          path: "/home/a/.agents/skills/alpha-skill",
+          agents: ["Codex"],
+          source: "owner/alpha",
+        },
+      ],
+    },
+    {
+      runnerId: "r2",
+      runnerName: "Runner Two",
+      hostname: "host-2",
+      skills: [
+        {
+          name: "alpha-skill",
+          path: "/home/b/.agents/skills/alpha-skill",
+          agents: ["OpenCode", "Codex"],
+          source: "owner/alpha",
+        },
+      ],
+    },
+  ]);
+
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].name, "alpha-skill");
+  assert.deepEqual(merged[0].sources, ["owner/alpha"]);
+  assert.deepEqual(merged[0].allAgents, ["Codex", "OpenCode"]);
+  assert.equal(merged[0].occurrences.length, 2);
+  assert.equal(merged[0].occurrences[0].runnerName, "Runner One");
+  assert.equal(merged[0].occurrences[1].runnerName, "Runner Two");
+
+  assert.equal(merged[1].name, "zeta-skill");
+  assert.equal(merged[1].occurrences.length, 1);
+  assert.equal(merged[1].occurrences[0].runnerName, "Runner One");
+
+  const grouped = groupMergedSkillsByRepo([
+    ...merged,
+    {
+      name: "local-skill",
+      sources: [],
+      sourceUrls: [],
+      allAgents: ["Codex"],
+      occurrences: [
+        {
+          runnerId: "r1",
+          runnerName: "Runner One",
+          path: "/home/a/.agents/skills/local-skill",
+          agents: ["Codex"],
+        },
+      ],
+    },
+  ]);
+
+  assert.deepEqual(
+    grouped.map((g) => g.repo),
+    ["owner/alpha", "owner/zeta", LOCAL_SKILL_REPO_LABEL],
+  );
+  assert.equal(grouped[0].skills[0].name, "alpha-skill");
+});
+
+test("GET /api/skills/installed/cache requires admin role and reads cached runner results", async () => {
+  const GETCache = await getCacheRoute();
+  const forbiddenReq = new NextRequest("http://localhost/api/skills/installed/cache", {
+    headers: { "x-arondo-token": "user-token" },
+  });
+  const forbiddenRes = await GETCache(forbiddenReq);
+  assert.equal(forbiddenRes.status, 403);
+
+  const req = new NextRequest("http://localhost/api/skills/installed/cache", {
+    headers: { "x-arondo-token": "admin-token" },
+  });
+  const res = await GETCache(req);
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.cached, true);
+  assert.equal(data.runners.length, 1);
+  assert.equal(data.runners[0].runnerId, "r1");
+  assert.equal(data.runners[0].skills[0].name, "test-skill");
+});
+
+test("getMissingSupportedAgents detects missing agents among the 5 supported agents", () => {
+  assert.deepEqual(
+    getMissingSupportedAgents([
+      "Antigravity",
+      "Antigravity CLI",
+      "Claude Code",
+      "Codex",
+      "Gemini CLI",
+      "OpenCode",
+      "Pi",
+    ]),
+    [],
+  );
+  assert.deepEqual(
+    getMissingSupportedAgents(["Antigravity", "Claude Code", "Codex", "OpenCode", "Pi"]),
+    ["Antigravity CLI"],
+  );
+  assert.deepEqual(getMissingSupportedAgents(["Codex"]), [
+    "Antigravity CLI",
+    "Claude Code",
+    "OpenCode",
+    "Pi",
+  ]);
 });

@@ -1,3 +1,50 @@
+.layout {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.subnav {
+  display: flex;
+  gap: 8px;
+  padding: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.subnavLink {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--text-secondary);
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.subnavLink:hover {
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+}
+
+.subnavLinkActive {
+  background: var(--accent);
+  color: white;
+}
+
+.subnavLinkActive:hover {
+  background: var(--accent);
+  color: white;
+}
+
 .hint {
   color: var(--text-muted);
   overflow-wrap: anywhere;
@@ -174,57 +221,73 @@
   background: var(--bg-elevated);
 }
 
-.runnerTabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 12px 0 16px;
-}
-
-.runnerTab {
+.repoGroups {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 8px 12px;
+  gap: 14px;
+}
+
+.repoGroup {
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  cursor: pointer;
-  text-align: left;
-  transition: all 0.15s ease;
-  min-width: 140px;
-}
-
-.runnerTab:hover:not(:disabled) {
-  border-color: var(--accent);
+  border-radius: var(--radius-md);
   background: var(--bg-elevated);
+  padding: 12px;
 }
 
-.runnerTabActive {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: white;
-}
-
-.runnerTabActive .tabSubtitle,
-.runnerTabActive .tabStatus {
-  color: rgba(255, 255, 255, 0.85);
-}
-
-.tabTitle {
+.repoGroupSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
   font-weight: 600;
+}
+
+.repoGroupSummary::-webkit-details-marker {
+  display: none;
+}
+
+.repoGroupTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.repoTitle {
   font-size: 14px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
-.tabSubtitle {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.tabStatus {
+.repoLink {
   font-size: 11px;
+  font-weight: 500;
+  color: var(--accent);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.repoLink:hover {
+  text-decoration: underline;
+}
+
+.repoCountBadge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
   color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.repoGroupContent {
+  margin-top: 12px;
 }
 
 .installedContainer {
@@ -263,28 +326,42 @@
   gap: 8px;
 }
 
+.installedSummary {
+  font-size: 12px;
+}
+
 .skillsGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 10px;
 }
 
 .skillItemCard {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
   overflow-wrap: anywhere;
+  min-width: 0;
 }
 
 .skillItemHeader {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
+}
+
+.skillItemTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
 }
 
 .skillItemName {
@@ -302,13 +379,152 @@
   font-size: 11px;
   color: var(--text-muted);
   font-family: monospace;
+  overflow-wrap: anywhere;
+}
+
+.coverageBadge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.coverageBadgeAll {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.occurrencesList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.occurrenceRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.occurrenceHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.runnerPill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+}
+
+.missingRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.missingDetails {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.installLink {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.installLink:hover {
+  text-decoration: underline;
+}
+
+.sectionHeaderRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.sectionHeaderRow h2 {
+  margin-bottom: 4px;
+}
+
+.coverageFilterGroup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.filterChip {
+  font-size: 12px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.filterChipActive {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
+
+.errorList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.errorItem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  font-size: 12px;
+}
+
+.rawGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 .agentBadges {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  margin-top: 4px;
 }
 
 .agentBadge {

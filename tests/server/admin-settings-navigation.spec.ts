@@ -34,12 +34,29 @@ test("admin settings sections have separate pages with working return navigation
     await expect(
       page.getByRole("navigation", { name: "Admin settings sections" }),
     ).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: section.slug === "skills" ? /^Install to/ : "Save", exact: section.slug !== "skills" }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Cancel", exact: true }),
-    ).toBeVisible();
+    if (section.slug === "skills") {
+      await expect(
+        page.getByRole("navigation", { name: "Skills subpages" }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Refresh all", exact: true }),
+      ).toBeVisible();
+      await page.getByRole("link", { name: "Install Skills", exact: true }).click();
+      await expect(page).toHaveURL("/admin/settings/skills/install");
+      await expect(
+        page.getByRole("button", { name: /^Install to/ }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Cancel", exact: true }),
+      ).toBeVisible();
+    } else {
+      await expect(
+        page.getByRole("button", { name: "Save", exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Cancel", exact: true }),
+      ).toBeVisible();
+    }
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,

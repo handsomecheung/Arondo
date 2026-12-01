@@ -84,6 +84,177 @@ export interface SkillInstallJob extends SkillInstallInput {
   results: SkillInstallResult[];
 }
 
+export interface InstalledSkill {
+  name: string;
+  path: string;
+  scope?: string;
+  agents?: string[];
+  source?: string;
+  sourceUrl?: string;
+  sourceType?: string;
+  renamedFrom?: string | null;
+  status?: string;
+}
+
+export interface RunnerSkillOccurrence {
+  runnerId: string;
+  runnerName: string;
+  hostname?: string;
+  path: string;
+  agents: string[];
+  source?: string;
+  sourceUrl?: string;
+  sourceType?: string;
+  status?: string;
+}
+
+export interface MergedInstalledSkill {
+  name: string;
+  sources: string[];
+  sourceUrls: string[];
+  allAgents: string[];
+  occurrences: RunnerSkillOccurrence[];
+}
+
+export function mergeInstalledSkillsByRunner(
+  entries: Array<{
+    runnerId: string;
+    runnerName: string;
+    hostname?: string;
+    skills: InstalledSkill[];
+  }>,
+): MergedInstalledSkill[] {
+  const byName = new Map<
+    string,
+    {
+      name: string;
+      sources: Set<string>;
+      sourceUrls: Set<string>;
+      allAgents: Set<string>;
+      occurrences: RunnerSkillOccurrence[];
+    }
+  >();
+
+  for (const entry of entries) {
+    for (const skill of entry.skills) {
+      const name = skill.name.trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      let merged = byName.get(key);
+      if (!merged) {
+        merged = {
+          name,
+          sources: new Set(),
+          sourceUrls: new Set(),
+          allAgents: new Set(),
+          occurrences: [],
+        };
+        byName.set(key, merged);
+      }
+      if (skill.source) merged.sources.add(skill.source);
+      if (skill.sourceUrl) merged.sourceUrls.add(skill.sourceUrl);
+      const agents = Array.isArray(skill.agents)
+        ? Array.from(new Set(skill.agents.filter(Boolean)))
+        : [];
+      for (const agent of agents) merged.allAgents.add(agent);
+      merged.occurrences.push({
+        runnerId: entry.runnerId,
+        runnerName: entry.runnerName,
+        hostname: entry.hostname,
+        path: skill.path,
+        agents,
+        source: skill.source,
+        sourceUrl: skill.sourceUrl,
+        sourceType: skill.sourceType,
+        status: skill.status,
+      });
+    }
+  }
+
+  return Array.from(byName.values())
+    .map((item) => ({
+      name: item.name,
+      sources: Array.from(item.sources),
+      sourceUrls: Array.from(item.sourceUrls),
+      allAgents: Array.from(item.allAgents).sort((a, b) =>
+        a.localeCompare(b, undefined, { sensitivity: "base" }),
+      ),
+      occurrences: item.occurrences,
+    }))
+    .sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+    );
+}
+
+export const LOCAL_SKILL_REPO_LABEL = "Local / Unlinked";
+
+export const SUPPORTED_SKILL_AGENT_MATCHERS = [
+  {
+    label: "Antigravity CLI",
+    aliases: ["antigravity cli", "antigravity-cli"],
+  },
+  { label: "Codex", aliases: ["codex"] },
+  { label: "Claude Code", aliases: ["claude code", "claude-code"] },
+  { label: "OpenCode", aliases: ["opencode"] },
+  { label: "Pi", aliases: ["pi"] },
+] as const;
+
+export function getMissingSupportedAgents(installedAgents: string[]): string[] {
+  const normalized = new Set(
+    installedAgents.map((a) => a.trim().toLowerCase()).filter(Boolean),
+  );
+  return SUPPORTED_SKILL_AGENT_MATCHERS.filter(
+    (item) => !item.aliases.some((alias) => normalized.has(alias)),
+  ).map((item) => item.label);
+}
+
+export interface RepoSkillGroup {
+  repo: string;
+  sourceUrl?: string;
+  skills: MergedInstalledSkill[];
+}
+
+export function groupMergedSkillsByRepo(
+  skills: MergedInstalledSkill[],
+): RepoSkillGroup[] {
+  const byRepo = new Map<
+    string,
+    { repo: string; sourceUrl?: string; isLocal: boolean; skills: MergedInstalledSkill[] }
+  >();
+
+  for (const skill of skills) {
+    const rawRepo = skill.sources[0]?.trim() || skill.sourceUrls[0]?.trim() || "";
+    const isLocal = !rawRepo;
+    const repo = isLocal ? LOCAL_SKILL_REPO_LABEL : rawRepo;
+    const key = isLocal ? "__local__" : rawRepo.toLowerCase();
+
+    let group = byRepo.get(key);
+    if (!group) {
+      group = {
+        repo,
+        sourceUrl: skill.sourceUrls[0],
+        isLocal,
+        skills: [],
+      };
+      byRepo.set(key, group);
+    } else if (!group.sourceUrl && skill.sourceUrls[0]) {
+      group.sourceUrl = skill.sourceUrls[0];
+    }
+    group.skills.push(skill);
+  }
+
+  return Array.from(byRepo.values())
+    .sort((a, b) => {
+      if (a.isLocal !== b.isLocal) return a.isLocal ? 1 : -1;
+      return a.repo.localeCompare(b.repo, undefined, { sensitivity: "base" });
+    })
+    .map(({ repo, sourceUrl, skills: groupSkills }) => ({
+      repo,
+      sourceUrl,
+      skills: groupSkills,
+    }));
+}
+
 export function groupSkillInstallResults(results: SkillInstallResult[]) {
   const groups = new Map<string, SkillInstallResult>();
   const priority = { skipped: 0, success: 1, failed: 2, running: 3 };

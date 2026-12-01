@@ -33,7 +33,8 @@ export const adminSettingsSections = [
   {
     slug: "skills",
     title: "Skills",
-    description: "Install a skill across agents on selected runners.",
+    description:
+      "Inspect installed global skills and install skills across runners.",
   },
   {
     slug: "system-tokens",

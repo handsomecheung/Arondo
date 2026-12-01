@@ -37,6 +37,10 @@ test.beforeAll(async ({ request }) => {
 const fs = require('node:fs');
 const path = require('node:path');
 const args = process.argv.slice(2);
+if (args.includes('list')) {
+  console.log('[]');
+  process.exit(0);
+}
 const agent = args[args.indexOf('--agent') + 1];
 const skill = args[args.indexOf('--rename') + 1];
 fs.appendFileSync(path.join(process.env.HOME, 'calls.jsonl'), JSON.stringify(args) + '\\n');
@@ -172,6 +176,8 @@ test("mobile UI installs once per location, retains partial results, and skips r
   await expect(
     page.getByRole("heading", { name: "Skills", exact: true }),
   ).toBeVisible();
+  await page.getByRole("link", { name: "Install Skills", exact: true }).click();
+  await expect(page).toHaveURL("/admin/settings/skills/install");
   const group = page.getByRole("group", { name: /^Skills integration runner/ });
   await expect(
     group.getByRole("checkbox", { name: "Codex / OpenCode / Pi", exact: true }),
@@ -376,7 +382,7 @@ test("defaults to one compatible runner and keeps target edits local until insta
       ],
     });
   });
-  await page.goto("/admin/settings/skills");
+  await page.goto("/admin/settings/skills/install");
   await expect(
     page.getByRole("checkbox", { name: "All agents on Recent runner" }),
   ).toBeChecked();
@@ -420,4 +426,132 @@ test("defaults to one compatible runner and keeps target edits local until insta
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page).toHaveURL("/admin/settings");
   expect(writes).toEqual([]);
+});
+
+test("installed skills subpage loads from cache by default, refreshes all runners on click, and groups by repo", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("arondo_token", "test-token-123456"),
+  );
+  let liveQueries = 0;
+  await page.route("**/api/skills/installed/cache", (route) =>
+    route.fulfill({
+      json: {
+        cached: false,
+        updatedAt: null,
+        runners: [],
+      },
+    }),
+  );
+  await page.route("**/api/runners", (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: "runner-a",
+          name: "Alpha Runner",
+          hostname: "alpha",
+          connected: true,
+          capabilities: ["skills.install", "skills.list"],
+          agents: ["codex"],
+        },
+        {
+          id: "runner-b",
+          name: "Beta Runner",
+          hostname: "beta",
+          connected: true,
+          capabilities: ["skills.install", "skills.list"],
+          agents: ["claude"],
+        },
+        {
+          id: "runner-off",
+          name: "Offline Runner",
+          hostname: "offline",
+          connected: false,
+          capabilities: ["skills.install", "skills.list"],
+          agents: ["codex"],
+        },
+      ],
+    }),
+  );
+  await page.route("**/api/skills/installed?*", async (route) => {
+    liveQueries += 1;
+    const url = new URL(route.request().url());
+    const id = url.searchParams.get("runnerId");
+    if (id === "runner-a") {
+      await route.fulfill({
+        json: {
+          runnerId: "runner-a",
+          runnerName: "Alpha Runner",
+          skills: [
+            {
+              name: "shared-skill",
+              path: "/home/a/.agents/skills/shared-skill",
+              agents: ["Antigravity CLI", "Codex", "Claude Code", "OpenCode", "Pi"],
+              source: "owner/shared",
+              sourceUrl: "https://github.com/owner/shared.git",
+            },
+            {
+              name: "alpha-only",
+              path: "/home/a/.agents/skills/alpha-only",
+              agents: ["Codex"],
+              source: "owner/alpha",
+            },
+          ],
+          raw: "alpha raw",
+          updatedAt: Date.now(),
+        },
+      });
+    } else if (id === "runner-b") {
+      await route.fulfill({
+        json: {
+          runnerId: "runner-b",
+          runnerName: "Beta Runner",
+          skills: [
+            {
+              name: "shared-skill",
+              path: "/home/b/.claude/skills/shared-skill",
+              agents: ["Antigravity CLI", "Codex", "Claude Code", "OpenCode", "Pi"],
+              source: "owner/shared",
+              sourceUrl: "https://github.com/owner/shared.git",
+            },
+          ],
+          raw: "beta raw",
+          updatedAt: Date.now(),
+        },
+      });
+    } else {
+      await route.fulfill({ status: 400, json: { error: "Unexpected runner" } });
+    }
+  });
+
+  await page.goto("/admin/settings/skills");
+  await expect(page.getByText(/No cached global skills yet/i)).toBeVisible();
+  expect(liveQueries).toBe(0);
+  await expect(page.getByRole("button", { name: /All runners/i })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Refresh all", exact: true }).click();
+  await expect(page.getByText("owner/alpha", { exact: true })).toBeVisible();
+  await expect(page.getByText("owner/shared", { exact: true })).toBeVisible();
+  await expect(page.getByText("/home/a/.agents/skills/shared-skill")).toHaveCount(0);
+  await expect(page.getByText("Missing on: Beta Runner")).toBeVisible();
+  await expect(
+    page.getByText("Alpha Runner missing agents: Antigravity CLI, Claude Code, OpenCode, Pi"),
+  ).toBeVisible();
+  expect(liveQueries).toBe(2);
+
+  await page.getByRole("button", { name: "Partial", exact: true }).click();
+  await expect(page.getByText("alpha-only", { exact: true })).toBeVisible();
+  await expect(page.getByText("shared-skill", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("owner/shared", { exact: true })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await page.getByRole("searchbox").fill("shared");
+  await expect(page.getByText("shared-skill", { exact: true })).toBeVisible();
+  await expect(page.getByText("alpha-only", { exact: true })).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
 });

@@ -31,7 +31,9 @@ export default function AdminSettingsLayout({
   const router = useRouter();
   const pathname = usePathname();
   const section = adminSettingsSections.find(
-    (section) => pathname === "/admin/settings/" + section.slug,
+    (section) =>
+      pathname === "/admin/settings/" + section.slug ||
+      pathname.startsWith("/admin/settings/" + section.slug + "/"),
   );
   const [isAdmin, setIsAdmin] = useState(false);
   const [serverVersion, setServerVersion] = useState("");
