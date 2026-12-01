@@ -327,7 +327,18 @@
 }
 
 .installedSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   font-size: 12px;
+}
+
+.selectionActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .skillsGrid {
@@ -346,6 +357,21 @@
   background: var(--bg-surface);
   overflow-wrap: anywhere;
   min-width: 0;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.skillItemCard:hover {
+  border-color: var(--accent);
+}
+
+.skillItemCardSelected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  background: var(--bg-elevated);
 }
 
 .skillItemHeader {
@@ -359,9 +385,18 @@
 .skillItemTitleRow {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 6px;
   min-width: 0;
+}
+
+.skillCheckbox {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .skillItemName {
@@ -479,6 +514,13 @@
 
 .sectionHeaderRow h2 {
   margin-bottom: 4px;
+}
+
+.headerActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .coverageFilterGroup {

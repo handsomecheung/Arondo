@@ -41,6 +41,23 @@ if (args.includes('list')) {
   console.log('[]');
   process.exit(0);
 }
+if (args.includes('remove')) {
+  fs.appendFileSync(path.join(process.env.HOME, 'calls.jsonl'), JSON.stringify(args) + '\\n');
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--skill' && args[i + 1]) {
+      const name = args[i + 1].toLowerCase();
+      for (const base of [
+        path.join(process.env.HOME, '.agents', 'skills'),
+        path.join(process.env.HOME, '.claude', 'skills'),
+        path.join(process.env.HOME, '.gemini', 'config', 'skills'),
+      ]) {
+        fs.rmSync(path.join(base, name), { recursive: true, force: true });
+      }
+    }
+  }
+  console.log('Successfully removed skill(s)');
+  process.exit(0);
+}
 const agent = args[args.indexOf('--agent') + 1];
 const skill = args[args.indexOf('--rename') + 1];
 fs.appendFileSync(path.join(process.env.HOME, 'calls.jsonl'), JSON.stringify(args) + '\\n');
@@ -312,6 +329,24 @@ test("mobile UI installs once per location, retains partial results, and skips r
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBe(true);
+
+  const uninstallRes = await request.post("/api/skills/uninstall", {
+    headers,
+    data: { skills: ["opendesign"] },
+  });
+  expect(uninstallRes.ok()).toBeTruthy();
+  const uninstallBody = await uninstallRes.json();
+  const runnerResult = uninstallBody.results.find(
+    (entry: { runnerId: string }) => entry.runnerId === runnerId,
+  );
+  expect(runnerResult?.status).toBe("success");
+  for (const base of [
+    path.join(directory, "home", ".agents", "skills", "opendesign"),
+    path.join(directory, "home", ".claude", "skills", "opendesign"),
+    path.join(directory, "home", ".gemini", "config", "skills", "opendesign"),
+  ]) {
+    await expect(fs.stat(base)).rejects.toThrow();
+  }
 });
 
 test("defaults to one compatible runner and keeps target edits local until installation", async ({
@@ -554,6 +589,43 @@ test("installed skills subpage loads from cache by default, refreshes all runner
   await page.getByRole("searchbox").fill("shared");
   await expect(page.getByText("shared-skill", { exact: true })).toBeVisible();
   await expect(page.getByText("alpha-only", { exact: true })).toHaveCount(0);
+  await page.getByRole("searchbox").fill("");
+
+  // Multi-select by clicking skill cards and uninstalling multiple skills at once
+  const uninstallButton = page.getByRole("button", { name: /^Uninstall/ });
+  await expect(uninstallButton).toBeDisabled();
+
+  let uninstallPayload: unknown = null;
+  await page.route("**/api/skills/uninstall", async (route) => {
+    uninstallPayload = route.request().postDataJSON();
+    await route.fulfill({
+      json: {
+        skills: (uninstallPayload as { skills: string[] }).skills,
+        updatedAt: Date.now(),
+        results: [
+          { runnerId: "runner-a", runnerName: "Alpha Runner", status: "success", output: "Removed" },
+          { runnerId: "runner-b", runnerName: "Beta Runner", status: "success", output: "Removed" },
+        ],
+      },
+    });
+  });
+
+  await page.getByText("alpha-only", { exact: true }).click();
+  await expect(page.getByRole("button", { name: "Uninstall (1)", exact: true })).toBeEnabled();
+  await page.getByText("shared-skill", { exact: true }).click();
+  await expect(page.getByRole("button", { name: "Uninstall (2)", exact: true })).toBeEnabled();
+
+  await page.getByRole("button", { name: "Uninstall (2)", exact: true }).click();
+  await expect(page.getByText(/Uninstall 2 skills/i)).toBeVisible();
+  await page.locator(".confirm-dialog-footer").getByRole("button", { name: "Uninstall", exact: true }).click();
+
+  await expect.poll(() => uninstallPayload).toEqual({
+    skills: ["alpha-only", "shared-skill"],
+  });
+  await expect(page.getByText("alpha-only", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("shared-skill", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Uninstall", exact: true })).toBeDisabled();
+
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,

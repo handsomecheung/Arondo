@@ -84,6 +84,18 @@ export interface SkillInstallJob extends SkillInstallInput {
   results: SkillInstallResult[];
 }
 
+export interface SkillUninstallInput {
+  skills: string[];
+}
+
+export interface SkillUninstallRunnerResult {
+  runnerId: string;
+  runnerName: string;
+  status: "success" | "failed";
+  output?: string;
+  error?: string;
+}
+
 export interface InstalledSkill {
   name: string;
   path: string;
@@ -376,4 +388,45 @@ export function skillInstallError(
     }
     runners.add(target.runnerId);
   }
+}
+
+export function parseSkillUninstallInput(
+  input: unknown,
+): { skills: string[] } | { error: string } {
+  if (!input || typeof input !== "object") {
+    return { error: "Invalid uninstallation request." };
+  }
+  const rawSkills = (input as { skills?: unknown }).skills;
+  if (
+    !Array.isArray(rawSkills) ||
+    rawSkills.length === 0 ||
+    rawSkills.length > 500
+  ) {
+    return { error: "Select at least one skill to uninstall." };
+  }
+  const seen = new Set<string>();
+  const skills: string[] = [];
+  for (const raw of rawSkills) {
+    if (typeof raw !== "string") {
+      return {
+        error:
+          "Enter valid skill name(s) from SKILL.md (letters, numbers, dots, underscores, or hyphens).",
+      };
+    }
+    const trimmed = raw.trim();
+    if (!isSkillNameValid(trimmed)) {
+      return {
+        error:
+          "Enter valid skill name(s) from SKILL.md (letters, numbers, dots, underscores, or hyphens).",
+      };
+    }
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    skills.push(trimmed);
+  }
+  if (skills.length === 0) {
+    return { error: "Select at least one skill to uninstall." };
+  }
+  return { skills };
 }

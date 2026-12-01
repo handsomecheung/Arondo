@@ -64,3 +64,45 @@ export async function upsertInstalledSkillsCacheRunner(
     return next;
   });
 }
+
+export async function removeSkillsFromInstalledSkillsCache(
+  runnerIds: string[],
+  skillNames: string[],
+  updatedAt: number,
+): Promise<InstalledSkillsCache | null> {
+  if (runnerIds.length === 0 || skillNames.length === 0) {
+    return readInstalledSkillsCache();
+  }
+  const removed = new Set(
+    skillNames.map((name) => name.trim().toLowerCase()).filter(Boolean),
+  );
+  const file = cacheFilePath();
+  return withFileLock(file, async () => {
+    const existing = await readInstalledSkillsCache();
+    if (!existing) return null;
+    const nextRunners = { ...existing.runners };
+    let changed = false;
+    for (const runnerId of runnerIds) {
+      const entry = nextRunners[runnerId];
+      if (!entry) continue;
+      const filteredSkills = entry.skills.filter(
+        (skill) => !removed.has(skill.name.trim().toLowerCase()),
+      );
+      if (filteredSkills.length !== entry.skills.length) {
+        nextRunners[runnerId] = {
+          ...entry,
+          skills: filteredSkills,
+          updatedAt,
+        };
+        changed = true;
+      }
+    }
+    if (!changed) return existing;
+    const next: InstalledSkillsCache = {
+      updatedAt: Math.max(existing.updatedAt, updatedAt),
+      runners: nextRunners,
+    };
+    await writeJsonAtomic(file, next);
+    return next;
+  });
+}

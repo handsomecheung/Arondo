@@ -199,6 +199,112 @@ func (b *skillOutput) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+type skillsUninstallRequest struct {
+	Skills []string `json:"skills"`
+}
+
+func validateSkillUninstallRequest(req skillsUninstallRequest) ([]string, error) {
+	if len(req.Skills) == 0 || len(req.Skills) > 500 {
+		return nil, fmt.Errorf("select at least one skill")
+	}
+	seen := make(map[string]bool, len(req.Skills))
+	skills := make([]string, 0, len(req.Skills))
+	for _, raw := range req.Skills {
+		name := strings.TrimSpace(raw)
+		if !skillNamePattern.MatchString(name) {
+			return nil, fmt.Errorf("invalid skill name: %s", raw)
+		}
+		key := strings.ToLower(name)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		skills = append(skills, name)
+	}
+	if len(skills) == 0 {
+		return nil, fmt.Errorf("select at least one skill")
+	}
+	return skills, nil
+}
+
+func (h *Handler) handleSkillsUninstall(msg *Message) {
+	req, err := parsePayload[skillsUninstallRequest](msg)
+	var skills []string
+	if err == nil {
+		skills, err = validateSkillUninstallRequest(req)
+	}
+	if err != nil {
+		h.sendError(msg.ID, "BAD_REQUEST", err.Error())
+		return
+	}
+	if !skillInstallMu.TryLock() {
+		h.sendError(msg.ID, "BUSY", "Another skill operation is running on this runner.")
+		return
+	}
+	h.taskManager.activity.retainProcess()
+	go func() {
+		defer skillInstallMu.Unlock()
+		defer h.taskManager.activity.end()
+		output, err := uninstallSkills(skills, h.client.done)
+		if err != nil {
+			h.sendError(msg.ID, "SKILLS_UNINSTALL_FAILED", err.Error())
+			return
+		}
+		h.sendResponse(msg.ID, map[string]any{
+			"skills": skills,
+			"output": output,
+		})
+	}()
+}
+
+func uninstallSkills(skills []string, done <-chan struct{}) (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	go func() {
+		select {
+		case <-done:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+
+	args := make([]string, 0, 5+len(skills)*2)
+	args = append(args, "--yes", "skills@"+skillsCLIVersion, "remove", "--global", "--yes")
+	for _, skill := range skills {
+		args = append(args, "--skill", skill)
+	}
+
+	cmd := exec.CommandContext(ctx, "npx", args...)
+	cmd.Dir = home
+	cmd.Env = append(os.Environ(), "NO_COLOR=1", "DISABLE_TELEMETRY=1", "GIT_TERMINAL_PROMPT=0", "npm_config_update_notifier=false")
+	cmd.WaitDelay = 2 * time.Second
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	output := &skillOutput{}
+	diagnostics := &skillOutput{}
+	cmd.Stdout, cmd.Stderr = output, diagnostics
+	cmdErr := cmd.Run()
+	log := diagnostics.text + output.text
+	if cmdErr != nil {
+		if ctx.Err() != nil {
+			return log + "\nUninstallation stopped: " + ctx.Err().Error(), fmt.Errorf("failed to uninstall skills: %s", ctx.Err().Error())
+		}
+		errMsg := strings.TrimSpace(log)
+		if errMsg == "" {
+			errMsg = cmdErr.Error()
+		}
+		return log + "\n" + cmdErr.Error(), fmt.Errorf("failed to uninstall skills: %s", errMsg)
+	}
+	if strings.Contains(log, "Failed to remove") {
+		return log, fmt.Errorf("failed to uninstall skills: %s", strings.TrimSpace(log))
+	}
+	return log, nil
+}
+
 type installedSkillItem struct {
 	Name        string   `json:"name"`
 	Path        string   `json:"path"`

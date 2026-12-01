@@ -36,6 +36,11 @@ async function getCacheRoute() {
   return mod.GET;
 }
 
+async function getUninstallRoute() {
+  const mod = await import("../../app/api/skills/uninstall/route");
+  return mod.POST;
+}
+
 test("GET /api/skills/installed requires admin role", async () => {
   const GET = await getRoute();
   const req = new NextRequest("http://localhost/api/skills/installed?runnerId=r1", {
@@ -273,4 +278,115 @@ test("getMissingSupportedAgents detects missing agents among the 5 supported age
     "OpenCode",
     "Pi",
   ]);
+});
+
+test("POST /api/skills/uninstall requires admin role and validates input", async () => {
+  const POST = await getUninstallRoute();
+  const forbiddenReq = new NextRequest("http://localhost/api/skills/uninstall", {
+    method: "POST",
+    headers: { "x-arondo-token": "user-token", "content-type": "application/json" },
+    body: JSON.stringify({ skills: ["test-skill"] }),
+  });
+  const forbiddenRes = await POST(forbiddenReq);
+  assert.equal(forbiddenRes.status, 403);
+
+  for (const payload of [
+    {},
+    { skills: [] },
+    { skills: ["../bad"] },
+    { skills: ["--all"] },
+  ]) {
+    const req = new NextRequest("http://localhost/api/skills/uninstall", {
+      method: "POST",
+      headers: { "x-arondo-token": "admin-token", "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const res = await POST(req);
+    assert.equal(res.status, 400);
+  }
+});
+
+test("POST /api/skills/uninstall dispatches across all connected runners and updates cache", async (t) => {
+  const GETInstalled = await getRoute();
+  const GETCache = await getCacheRoute();
+  const POSTUninstall = await getUninstallRoute();
+
+  // Populate cache for two runners: r1 and r2
+  t.mock.method(runnerManager, "getRunner", (id: string) => ({
+    info: { id, name: id === "r1" ? "Runner 1" : "Runner 2", connected: true },
+  }));
+  t.mock.method(runnerManager, "sendRequest", async (runnerId: string, method: string) => {
+    assert.equal(method, "skills.list");
+    if (runnerId === "r1") {
+      return {
+        skills: [
+          { name: "skill-a", path: "/a", agents: ["Codex"], source: "owner/repo" },
+          { name: "skill-b", path: "/b", agents: ["Claude Code"], source: "owner/repo" },
+        ],
+        raw: "",
+      };
+    }
+    return {
+      skills: [
+        { name: "skill-a", path: "/a2", agents: ["Codex"], source: "owner/repo" },
+        { name: "skill-c", path: "/c", agents: ["Pi"], source: "owner/repo" },
+      ],
+      raw: "",
+    };
+  });
+  await GETInstalled(
+    new NextRequest("http://localhost/api/skills/installed?runnerId=r1", {
+      headers: { "x-arondo-token": "admin-token" },
+    }),
+  );
+  await GETInstalled(
+    new NextRequest("http://localhost/api/skills/installed?runnerId=r2", {
+      headers: { "x-arondo-token": "admin-token" },
+    }),
+  );
+
+  // Now mock r1 (connected), r2 (disconnected), and r3 (old runner without capability)
+  t.mock.method(runnerManager, "getAllKnownRunners", async () => [
+    { id: "r1", name: "Runner 1", connected: true, capabilities: ["skills.list", "skills.uninstall"] },
+    { id: "r2", name: "Runner 2", connected: false, capabilities: ["skills.list", "skills.uninstall"] },
+    { id: "r3", name: "Runner 3", connected: true, capabilities: ["skills.list"] },
+  ]);
+  const calls: Array<{ runnerId: string; method: string; payload: unknown }> = [];
+  t.mock.method(runnerManager, "sendRequest", async (runnerId: string, method: string, payload: unknown) => {
+    calls.push({ runnerId, method, payload });
+    return { skills: (payload as { skills: string[] }).skills, output: "Removed" };
+  });
+
+  const res = await POSTUninstall(
+    new NextRequest("http://localhost/api/skills/uninstall", {
+      method: "POST",
+      headers: { "x-arondo-token": "admin-token", "content-type": "application/json" },
+      body: JSON.stringify({ skills: ["skill-a", "skill-b", "skill-a"] }),
+    }),
+  );
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.deepEqual(data.skills, ["skill-a", "skill-b"]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].runnerId, "r1");
+  assert.equal(calls[0].method, "skills.uninstall");
+  assert.deepEqual(calls[0].payload, { skills: ["skill-a", "skill-b"] });
+  assert.equal(data.results.length, 2);
+  assert.equal(data.results[0].runnerId, "r1");
+  assert.equal(data.results[0].status, "success");
+  assert.equal(data.results[1].runnerId, "r3");
+  assert.equal(data.results[1].status, "failed");
+  assert.match(data.results[1].error, /Update and restart runner/);
+
+  // Verify cache removed skill-a & skill-b from r1, but kept r2 intact since r2 was disconnected
+  const cacheRes = await GETCache(
+    new NextRequest("http://localhost/api/skills/installed/cache", {
+      headers: { "x-arondo-token": "admin-token" },
+    }),
+  );
+  const cacheData = await cacheRes.json();
+  const r1Entry = cacheData.runners.find((r: { runnerId: string }) => r.runnerId === "r1");
+  const r2Entry = cacheData.runners.find((r: { runnerId: string }) => r.runnerId === "r2");
+  assert.deepEqual(r1Entry.skills, []);
+  assert.equal(r2Entry.skills.length, 2);
 });

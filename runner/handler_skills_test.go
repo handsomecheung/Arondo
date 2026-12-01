@@ -341,3 +341,76 @@ func TestSkillDescriptionCacheSkipsUnchangedFilesAndRefreshesOnChange(t *testing
 		t.Fatalf("expected refreshed description, got %q", refreshedItems[0].Description)
 	}
 }
+
+func TestSkillUninstallValidation(t *testing.T) {
+	skills, err := validateSkillUninstallRequest(skillsUninstallRequest{
+		Skills: []string{"skill-a", " skill-b ", "SKILL-A"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(skills, []string{"skill-a", "skill-b"}) {
+		t.Fatalf("unexpected validated skills: %+v", skills)
+	}
+
+	for _, invalid := range [][]string{
+		nil,
+		{},
+		{""},
+		{"../escape"},
+		{"*"},
+		{"--all"},
+	} {
+		if _, err := validateSkillUninstallRequest(skillsUninstallRequest{Skills: invalid}); err == nil {
+			t.Fatalf("accepted invalid uninstall skills: %+v", invalid)
+		}
+	}
+}
+
+func TestUninstallSkillsInvokesCLIWithAllSkillsAndGlobalFlag(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	bin := t.TempDir()
+	script := `#!/usr/bin/env bash
+printf '%s\n' "$@" > "$HOME/remove-args"
+printf 'Successfully removed 2 skill(s)\n'
+`
+	if err := os.WriteFile(filepath.Join(bin, "npx"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	output, err := uninstallSkills([]string{"skill-a", "skill-b"}, make(chan struct{}))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(output, "Successfully removed") {
+		t.Fatalf("unexpected output: %q", output)
+	}
+	args, err := os.ReadFile(filepath.Join(home, "remove-args"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := []string{"--yes", "skills@" + skillsCLIVersion, "remove", "--global", "--yes", "--skill", "skill-a", "--skill", "skill-b"}
+	if !reflect.DeepEqual(strings.Split(strings.TrimSuffix(string(args), "\n"), "\n"), expected) {
+		t.Fatalf("unexpected arguments: %s", args)
+	}
+}
+
+func TestUninstallSkillsDetectsCLIFailureOutput(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	bin := t.TempDir()
+	script := `#!/usr/bin/env bash
+printf 'Failed to remove 1 skill(s)\n' >&2
+exit 0
+`
+	if err := os.WriteFile(filepath.Join(bin, "npx"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	if _, err := uninstallSkills([]string{"skill-a"}, make(chan struct{})); err == nil {
+		t.Fatal("expected error when CLI logs Failed to remove")
+	}
+}

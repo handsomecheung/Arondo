@@ -81,6 +81,8 @@ func (h *Handler) handleRequest(msg *Message) {
 		h.handleSkillsInstall(msg)
 	case "skills.list":
 		h.handleSkillsList(msg)
+	case "skills.uninstall":
+		h.handleSkillsUninstall(msg)
 	case "rules.remove":
 		h.handleRulesRemove(msg)
 	case "info.fetch":

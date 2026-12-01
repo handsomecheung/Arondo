@@ -154,6 +154,7 @@ func (c *Client) sendRegister() error {
 			"runner.update",
 			"skills.install",
 			"skills.list",
+			"skills.uninstall",
 			"exec.agent", "exec.script", "exec.cancel",
 			"exec.inputWait",
 			"pty.input", "pty.resize",

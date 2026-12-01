@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import ConfirmDialog from "@/components/modals/ConfirmDialog";
 import { settingsRequest } from "@/components/admin/SettingsForm";
 import styles from "@/components/admin/SettingsForm.module.css";
 import local from "./skills.module.css";
@@ -10,6 +11,7 @@ import {
   groupMergedSkillsByRepo,
   mergeInstalledSkillsByRunner,
   type InstalledSkill,
+  type SkillUninstallRunnerResult,
 } from "@/lib/skills";
 import type { Runner } from "../settings-data";
 
@@ -27,6 +29,12 @@ interface RefreshError {
   error: string;
 }
 
+interface UninstallError {
+  runnerId: string;
+  runnerName: string;
+  error: string;
+}
+
 type CoverageFilter = "all" | "complete" | "partial";
 
 export default function InstalledSkills() {
@@ -35,11 +43,24 @@ export default function InstalledSkills() {
   >({});
   const [loadingCache, setLoadingCache] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [uninstalling, setUninstalling] = useState(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [uninstallNotice, setUninstallNotice] = useState("");
   const [refreshErrors, setRefreshErrors] = useState<RefreshError[]>([]);
+  const [uninstallErrors, setUninstallErrors] = useState<UninstallError[]>([]);
   const [skillFilter, setSkillFilter] = useState("");
   const [coverageFilter, setCoverageFilter] = useState<CoverageFilter>("all");
+  const [selectedSkills, setSelectedSkills] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [confirmDialog, setConfirmDialog] = useState<{
+    message: string;
+    onConfirm: () => void;
+    title?: string;
+    confirmLabel?: string;
+    danger?: boolean;
+  } | null>(null);
   const generationRef = useRef(0);
 
   const loadCache = useCallback(async () => {
@@ -112,7 +133,9 @@ export default function InstalledSkills() {
     const generation = ++generationRef.current;
     setRefreshing(true);
     setError("");
+    setUninstallNotice("");
     setRefreshErrors([]);
+    setUninstallErrors([]);
     try {
       const runners = await settingsRequest<Runner[]>("/api/runners");
       if (generation !== generationRef.current) return;
@@ -187,6 +210,134 @@ export default function InstalledSkills() {
     [filteredSkills],
   );
 
+  const selectedList = useMemo(
+    () =>
+      mergedSkills
+        .map((item) => item.name)
+        .filter((name) => selectedSkills.has(name)),
+    [mergedSkills, selectedSkills],
+  );
+
+  const allFilteredSelected =
+    filteredSkills.length > 0 &&
+    filteredSkills.every((item) => selectedSkills.has(item.name));
+
+  function toggleSkillSelection(skillName: string) {
+    setSelectedSkills((prev) => {
+      const next = new Set(prev);
+      if (next.has(skillName)) {
+        next.delete(skillName);
+      } else {
+        next.add(skillName);
+      }
+      return next;
+    });
+  }
+
+  function toggleSelectAllVisible() {
+    setSelectedSkills((prev) => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
+        for (const item of filteredSkills) next.delete(item.name);
+      } else {
+        for (const item of filteredSkills) next.add(item.name);
+      }
+      return next;
+    });
+  }
+
+  async function performUninstall(skillsToUninstall: string[]) {
+    setUninstalling(true);
+    setError("");
+    setUninstallNotice("");
+    setUninstallErrors([]);
+    try {
+      const data = await settingsRequest<{
+        skills: string[];
+        updatedAt: number;
+        results: SkillUninstallRunnerResult[];
+      }>("/api/skills/uninstall", "POST", { skills: skillsToUninstall });
+
+      const removedLower = new Set(
+        skillsToUninstall.map((name) => name.trim().toLowerCase()),
+      );
+      const succeededIds = new Set(
+        data.results
+          .filter((result) => result.status === "success")
+          .map((result) => result.runnerId),
+      );
+      const failedResults = data.results.filter(
+        (result) => result.status === "failed",
+      );
+
+      if (succeededIds.size > 0) {
+        setRunnerEntries((prev) => {
+          const next = { ...prev };
+          for (const runnerId of succeededIds) {
+            const entry = next[runnerId];
+            if (!entry) continue;
+            next[runnerId] = {
+              ...entry,
+              skills: entry.skills.filter(
+                (skill) => !removedLower.has(skill.name.trim().toLowerCase()),
+              ),
+              updatedAt: data.updatedAt,
+            };
+          }
+          return next;
+        });
+        setLastUpdatedAt((prev) => Math.max(prev ?? 0, data.updatedAt));
+        setSelectedSkills((prev) => {
+          const next = new Set(prev);
+          for (const name of skillsToUninstall) next.delete(name);
+          return next;
+        });
+      }
+
+      if (failedResults.length > 0) {
+        setUninstallErrors(
+          failedResults.map((result) => ({
+            runnerId: result.runnerId,
+            runnerName: result.runnerName,
+            error: result.error || "Failed to uninstall skills.",
+          })),
+        );
+      }
+
+      if (succeededIds.size > 0 && failedResults.length === 0) {
+        setUninstallNotice(
+          `Uninstalled ${skillsToUninstall.length} skill${skillsToUninstall.length === 1 ? "" : "s"} from all agents across ${succeededIds.size} runner${succeededIds.size === 1 ? "" : "s"}.`,
+        );
+      } else if (succeededIds.size > 0) {
+        setUninstallNotice(
+          `Uninstalled ${skillsToUninstall.length} skill${skillsToUninstall.length === 1 ? "" : "s"} on ${succeededIds.size} runner${succeededIds.size === 1 ? "" : "s"}, but ${failedResults.length} runner${failedResults.length === 1 ? "" : "s"} failed.`,
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUninstalling(false);
+    }
+  }
+
+  function requestUninstall() {
+    if (selectedList.length === 0 || uninstalling) return;
+    const preview =
+      selectedList.length <= 3
+        ? selectedList.join(", ")
+        : `${selectedList.slice(0, 3).join(", ")} and ${selectedList.length - 3} more`;
+    setConfirmDialog({
+      title: selectedList.length === 1 ? "Uninstall Skill" : "Uninstall Skills",
+      message: `Uninstall ${selectedList.length} skill${selectedList.length === 1 ? "" : "s"} (${preview}) from all agents across all runners?`,
+      confirmLabel: "Uninstall",
+      danger: true,
+      onConfirm: () => {
+        setConfirmDialog(null);
+        void performUninstall(selectedList);
+      },
+    });
+  }
+
   const rawOutputs = entryList.filter((entry) => Boolean(entry.raw));
 
   return (
@@ -200,19 +351,52 @@ export default function InstalledSkills() {
               : "Loaded from cache. Click Refresh all to query connected runners via npx skills list -g."}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void refreshAll()}
-          disabled={loadingCache || refreshing}
-        >
-          {refreshing ? "Refreshing…" : "Refresh all"}
-        </button>
+        <div className={local.headerActions}>
+          <button
+            type="button"
+            className={styles.dangerButton}
+            onClick={requestUninstall}
+            disabled={
+              loadingCache ||
+              refreshing ||
+              uninstalling ||
+              selectedList.length === 0
+            }
+          >
+            {uninstalling
+              ? "Uninstalling…"
+              : selectedList.length > 0
+                ? `Uninstall (${selectedList.length})`
+                : "Uninstall"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void refreshAll()}
+            disabled={loadingCache || refreshing || uninstalling}
+          >
+            {refreshing ? "Refreshing…" : "Refresh all"}
+          </button>
+        </div>
       </div>
+
+      {uninstallNotice && <p role="status">{uninstallNotice}</p>}
 
       {error && (
         <p role="alert" style={{ color: "var(--error)" }}>
           {error}
         </p>
+      )}
+
+      {uninstallErrors.length > 0 && (
+        <div className={local.errorList}>
+          {uninstallErrors.map((item) => (
+            <div key={item.runnerId} className={local.errorItem}>
+              <span role="alert" style={{ color: "var(--error)" }}>
+                <strong>{item.runnerName}:</strong> {item.error}
+              </span>
+            </div>
+          ))}
+        </div>
       )}
 
       {refreshErrors.length > 0 && (
@@ -293,7 +477,32 @@ export default function InstalledSkills() {
               {filteredSkills.length === mergedSkills.length
                 ? `${mergedSkills.length} skill${mergedSkills.length === 1 ? "" : "s"} · ${repoGroups.length} repo${repoGroups.length === 1 ? "" : "s"}`
                 : `${filteredSkills.length} of ${mergedSkills.length} skills · ${repoGroups.length} repo${repoGroups.length === 1 ? "" : "s"}`}
+              {selectedList.length > 0
+                ? ` · ${selectedList.length} selected`
+                : ""}
             </span>
+            {filteredSkills.length > 0 && (
+              <div className={local.selectionActions}>
+                <button
+                  type="button"
+                  className={local.selectAllBtn}
+                  disabled={uninstalling}
+                  onClick={toggleSelectAllVisible}
+                >
+                  {allFilteredSelected ? "Deselect all" : "Select all"}
+                </button>
+                {selectedList.length > 0 && (
+                  <button
+                    type="button"
+                    className={local.selectAllBtn}
+                    disabled={uninstalling}
+                    onClick={() => setSelectedSkills(new Set())}
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {repoGroups.length === 0 ? (
@@ -361,13 +570,31 @@ export default function InstalledSkills() {
                           ? `/admin/settings/skills/install?source=${encodeURIComponent(primarySource)}&skill=${encodeURIComponent(item.name)}`
                           : `/admin/settings/skills/install?skill=${encodeURIComponent(item.name)}`;
 
+                        const isSelected = selectedSkills.has(item.name);
+
                         return (
                           <article
                             key={item.name}
-                            className={local.skillItemCard}
+                            className={`${local.skillItemCard} ${isSelected ? local.skillItemCardSelected : ""}`}
+                            onClick={() => {
+                              if (uninstalling) return;
+                              if (window.getSelection()?.toString()) return;
+                              toggleSkillSelection(item.name);
+                            }}
                           >
                             <div className={local.skillItemHeader}>
                               <div className={local.skillItemTitleRow}>
+                                <input
+                                  type="checkbox"
+                                  className={local.skillCheckbox}
+                                  checked={isSelected}
+                                  disabled={uninstalling}
+                                  aria-label={`Select ${item.name}`}
+                                  onChange={() =>
+                                    toggleSkillSelection(item.name)
+                                  }
+                                  onClick={(e) => e.stopPropagation()}
+                                />
                                 <span className={local.skillItemName}>
                                   {item.name}
                                 </span>
@@ -408,6 +635,7 @@ export default function InstalledSkills() {
                                 <Link
                                   href={installHref}
                                   className={local.installLink}
+                                  onClick={(e) => e.stopPropagation()}
                                 >
                                   Install…
                                 </Link>
@@ -441,6 +669,10 @@ export default function InstalledSkills() {
           )}
         </div>
       )}
+      <ConfirmDialog
+        confirmDialog={confirmDialog}
+        onClose={() => setConfirmDialog(null)}
+      />
     </section>
   );
 }
