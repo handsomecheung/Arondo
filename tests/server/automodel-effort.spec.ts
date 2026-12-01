@@ -148,17 +148,26 @@ test('changing the explicit model discards previous model effort', async () => {
 });
 
 test('unknown models, single variants, disabled routing and missing Jev keep current settings', async () => {
-  for (const [agent, model] of [['claude', 'claude-3-7-sonnet'], ['codex', 'custom-model'], ['antigravity', 'GPT-OSS 120B (Medium)']] as const) {
-    const result = await resolveAgentType(agent, [], { model, prompt: 'Continue' });
-    expect(result.model).toBe(model);
+  const before = await getAppSettings();
+  try {
+    const config = getDefaultAgentModels();
+    config.claude.availableModels = [...(config.claude.availableModels ?? []), 'claude-3-7-sonnet'];
+    config.codex.availableModels = [...(config.codex.availableModels ?? []), 'custom-model'];
+    await updateAppSettings({ agentModels: config });
+    for (const [agent, model] of [['claude', 'claude-3-7-sonnet'], ['codex', 'custom-model'], ['antigravity', 'GPT-OSS 120B (Medium)']] as const) {
+      const result = await resolveAgentType(agent, [], { model, prompt: 'Continue' });
+      expect(result.model).toBe(model);
+    }
+    process.env.ARONDO_ENABLE_AUTOMODEL = 'false';
+    expect((await resolveAgentType('codex', [], { model: 'gpt-6-sol', prompt: 'Continue' })).effort).toBeUndefined();
+    process.env.ARONDO_ENABLE_AUTOMODEL = 'true';
+    process.env.TYPESAFE_API_KEY = ' ';
+    const result = await resolveAgentType('codex', [], { model: 'gpt-6-sol high', prompt: 'Continue' });
+    expect(result).toMatchObject({ model: 'gpt-6-sol', effort: 'high' });
+    expect(payloads).toHaveLength(0);
+  } finally {
+    await updateAppSettings({ agentModels: before.agentModels });
   }
-  process.env.ARONDO_ENABLE_AUTOMODEL = 'false';
-  expect((await resolveAgentType('codex', [], { model: 'gpt-6-sol', prompt: 'Continue' })).effort).toBeUndefined();
-  process.env.ARONDO_ENABLE_AUTOMODEL = 'true';
-  process.env.TYPESAFE_API_KEY = ' ';
-  const result = await resolveAgentType('codex', [], { model: 'gpt-6-sol high', prompt: 'Continue' });
-  expect(result).toMatchObject({ model: 'gpt-6-sol', effort: 'high' });
-  expect(payloads).toHaveLength(0);
 });
 
 test('effort candidates respect model capabilities and configured OpenCode variants', async () => {

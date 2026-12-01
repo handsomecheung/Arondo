@@ -5,7 +5,7 @@ import { getSessionLog, getAgentModelsConfig, getDefaultAgentModels, parseModelL
 import { getConfigDir } from "./config";
 import { stripAnsi } from "./ansi";
 import type { AutoModelCostTier, AutoModelEffort, AutoModelOption } from "./llm/automodel";
-import { parseOpencodeModelLine, type AutoAgentExcludable } from "./agentModels";
+import { parseOpencodeModelLine, parseOpencodeModelList, type AutoAgentExcludable } from "./agentModels";
 import { getAutoagentQuotaScore, getAutoagentWeekTimeRemain } from "./autoagent-score";
 import { splitCodexModel } from "./llm/automodel/effort-options";
 
@@ -275,6 +275,40 @@ export function getConfiguredDefaultModel(
     return parseModelLine(configs.pi?.defaultModel) || undefined;
   }
   return undefined;
+}
+
+export function isModelAvailableForAgent(
+  agentType: ConcreteAgentType,
+  model?: string,
+  agentModels?: AgentModelsConfig,
+): boolean {
+  const trimmed = model?.trim();
+  if (!trimmed) return false;
+  const configs = agentModels || getDefaultAgentModels();
+  if (agentType === "antigravity") {
+    const allModels = [
+      ...parseModelList(configs.antigravity?.gemini?.availableModels),
+      ...parseModelList(configs.antigravity?.other?.availableModels),
+    ];
+    const hasEffort = /\s+\((Low|Medium|High|XHigh|Max)\)$/i.test(trimmed);
+    return allModels.some((m) => (hasEffort
+      ? m === trimmed
+      : m === trimmed || m.replace(/\s+\((Low|Medium|High|XHigh|Max)\)$/i, "") === trimmed));
+  }
+  if (agentType === "opencode") {
+    const family = trimmed.split("#")[0];
+    const allModels = [
+      ...parseOpencodeModelList(configs.opencode?.availableModels),
+      ...parseOpencodeModelList(configs.opencode?.freeModels),
+    ];
+    return allModels.some((m) => m.split("#")[0] === family);
+  }
+  if (agentType === "claude" || agentType === "codex" || agentType === "pi") {
+    const targetBase = splitCodexModel(trimmed).model;
+    const models = parseModelList(configs[agentType]?.availableModels);
+    return models.some((m) => splitCodexModel(m).model === targetBase);
+  }
+  return false;
 }
 
 export function getModelOptionsForAgent(

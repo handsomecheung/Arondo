@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'child_process';
+import fs from 'fs/promises';
 import path from 'path';
 import { resolveAgentType } from '../../lib/agents';
 import { getEffectiveModel, getEffortChoices, getFamilyDefaultModel, modelFamilyOf } from '../../lib/model-effort';
@@ -235,6 +236,65 @@ test.describe('New Session Model Select UI & Logic', () => {
       expect((await resolveAgentType('auto', ['codex']))?.model).toBeUndefined();
       expect((await resolveAgentType('auto', ['claude'], { lockedAgent: { agentType: 'claude' } }))?.model).toBeUndefined();
     } finally {
+      await request.post('/api/settings', { headers, data: { agentModels: before.agentModels } });
+    }
+  });
+
+  test('resolveAgentType falls back to defaultModel when configured model is removed from availableModels', async ({ request }) => {
+    const headers = { 'x-arondo-token': 'test-token-123456' };
+    const before = await (await request.get('/api/settings', { headers })).json();
+    const quotaPath = path.join(process.env.ARONDO_CONFIG_DIR!, 'autoagent', 'agent', 'quota.json');
+    const prevQuota = await fs.readFile(quotaPath, 'utf-8').catch(() => null);
+    await fs.rm(quotaPath, { force: true });
+    try {
+      const updateRes = await request.post('/api/settings', {
+        headers,
+        data: {
+          agentModels: {
+            antigravity: {
+              gemini: { defaultModel: 'Gemini 4 Hydrogen (Medium)', availableModels: ['Gemini 4 Hydrogen (Medium)', 'Gemini 4 Hydrogen (High)'] },
+              other: { defaultModel: 'Claude Sonnet 5.5 (Medium)', availableModels: ['Claude Sonnet 5.5 (Medium)'] },
+            },
+            claude: { defaultModel: 'sonnet', availableModels: ['sonnet', 'opus'] },
+            codex: { defaultModel: 'gpt-6.1-sol', availableModels: ['gpt-6.1-sol'] },
+            opencode: { defaultModel: 'opencode-go/glm-5.3', availableModels: ['opencode-go/glm-5.3'] },
+          },
+        },
+      });
+      expect(updateRes.ok()).toBeTruthy();
+
+      // Removed Antigravity Gemini model falls back to Gemini default
+      await expect(resolveAgentType('antigravity', ['agy'], {
+        model: 'Gemini 3.8 Flash (Medium)',
+      })).resolves.toMatchObject({ agentType: 'antigravity', model: 'Gemini 4 Hydrogen (Medium)' });
+
+      // Removed Antigravity Other model falls back to Other default
+      await expect(resolveAgentType('antigravity', ['agy'], {
+        model: 'Claude Opus 5.5 (Medium)',
+      })).resolves.toMatchObject({ agentType: 'antigravity', model: 'Claude Sonnet 5.5 (Medium)' });
+
+      // Removed model with explicit effort or variant also falls back to default
+      await expect(resolveAgentType('claude', ['claude'], {
+        model: 'haiku high',
+      })).resolves.toMatchObject({ agentType: 'claude', model: 'sonnet' });
+      await expect(resolveAgentType('codex', ['codex'], {
+        model: 'gpt-6-sol',
+      })).resolves.toMatchObject({ agentType: 'codex', model: 'gpt-6.1-sol' });
+      await expect(resolveAgentType('opencode', ['opencode'], {
+        model: 'opencode-go/minimax-m3#thinking',
+      })).resolves.toMatchObject({ agentType: 'opencode', model: 'opencode-go/glm-5.3' });
+
+      // Auto mode lockedAgent with removed model falls back to defaultModel
+      await expect(resolveAgentType('auto', ['agy'], {
+        lockedAgent: { agentType: 'antigravity', model: 'Gemini 3.8 Flash (Medium)', agyQuotaGroup: 'gemini' },
+      })).resolves.toMatchObject({ agentType: 'antigravity', model: 'Gemini 4 Hydrogen (Medium)' });
+    } finally {
+      if (prevQuota !== null) {
+        await fs.mkdir(path.dirname(quotaPath), { recursive: true });
+        await fs.writeFile(quotaPath, prevQuota);
+      } else {
+        await fs.rm(quotaPath, { force: true });
+      }
       await request.post('/api/settings', { headers, data: { agentModels: before.agentModels } });
     }
   });

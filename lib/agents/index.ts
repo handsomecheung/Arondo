@@ -4,7 +4,8 @@ import { ClaudeCodeAgent } from "./claude";
 import { CodexAgent } from "./codex";
 import { OpencodeAgent } from "./opencode";
 import { PiAgent } from "./pi";
-import { getAgyQuotaGroupForModel, getConfiguredDefaultModel, getModelOptionsForAgent, isAgentQuotaExhausted, isOpencodeGoModel, selectAgent, type AgyQuotaGroup, type OpencodeQuotaRef } from "../autoagent";
+import { getAgyQuotaGroupForModel, getConfiguredDefaultModel, getModelOptionsForAgent, isAgentQuotaExhausted, isModelAvailableForAgent, isOpencodeGoModel, selectAgent, type AgyQuotaGroup, type OpencodeQuotaRef } from "../autoagent";
+import type { AgentModelsConfig } from "../agentModels";
 import { routeModel, type AutoModelEffort, type AutoModelOption } from "../llm/automodel";
 import { getAgentModelsConfig } from "../store";
 import { getEffortOptions, getModelFamily, hasExplicitEffort, splitCodexModel } from "../llm/automodel/effort-options";
@@ -91,8 +92,15 @@ export async function resolveAgentType(
   const agentModels = await getAgentModelsConfig();
   if (agentType !== "auto") {
     const concrete = agentType as ConcreteAgentType;
-    const explicitModel = options.model?.trim();
-    const configured = explicitModel || getConfiguredDefaultModel(concrete, undefined, agentModels);
+    const rawExplicitModel = options.model?.trim();
+    const explicitAvailable = rawExplicitModel
+      ? isModelAvailableForAgent(concrete, rawExplicitModel, agentModels)
+      : false;
+    const explicitModel = explicitAvailable ? rawExplicitModel : undefined;
+    const fallbackGroup = concrete === "antigravity" && rawExplicitModel && !explicitAvailable
+      ? getAgyQuotaGroupForModel(rawExplicitModel, agentModels)
+      : undefined;
+    const configured = explicitModel || getConfiguredDefaultModel(concrete, fallbackGroup, agentModels);
     const parsed: { model?: string; effort?: AutoModelEffort } = configured && (concrete === "claude" || concrete === "codex" || concrete === "pi")
       ? splitCodexModel(configured)
       : { model: configured };
@@ -108,11 +116,15 @@ export async function resolveAgentType(
       model: parsed.model,
       effort: parsed.effort,
       modelOptions: getModelOptionsForAgent(concrete, getAgyQuotaGroupForModel(configured, agentModels), agentModels, { includeAllOpencode: true }),
-    }, options, true);
+    }, options, true, agentModels);
   }
   const resolved = await selectAgent(runnerAgentBinaries, options.autoagentLog, options.lockedAgent?.agentType, options.opencodeQuotaRef);
   const lockedGroup = options.lockedAgent?.agyQuotaGroup ?? getAgyQuotaGroupForModel(options.lockedAgent?.model, agentModels);
-  const lockedModel = options.lockedAgent?.model?.trim()
+  const rawLockedModel = options.lockedAgent?.model?.trim();
+  const lockedModelAvailable = rawLockedModel
+    ? isModelAvailableForAgent(options.lockedAgent!.agentType, rawLockedModel, agentModels)
+    : false;
+  const lockedModel = (lockedModelAvailable ? rawLockedModel : undefined)
     || (options.lockedAgent
       ? getConfiguredDefaultModel(options.lockedAgent.agentType, lockedGroup, agentModels)
       : undefined);
@@ -124,6 +136,7 @@ export async function resolveAgentType(
     ? {
       ...options.lockedAgent,
       model: lockedModel,
+      effort: lockedModelAvailable ? options.lockedAgent.effort : undefined,
       agyQuotaGroup: lockedGroup,
       modelOptions: getModelOptionsForAgent(
         options.lockedAgent.agentType,
@@ -143,17 +156,19 @@ export async function resolveAgentType(
     "",
   ].join("\n"));
   if (!selected) return null;
-  return routeSelectedAgent(selected, options, !options.once);
+  return routeSelectedAgent(selected, options, !options.once, agentModels);
 }
 
 async function routeSelectedAgent(
   selected: ResolvedAgent,
   options: ResolveAgentOptions,
   effortOnly: boolean,
+  agentModels?: AgentModelsConfig,
 ): Promise<ResolvedAgent> {
   const enabled = isAutomodelEnabled();
   const previous = options.previousRun;
   if (enabled && effortOnly && previous?.agentType === selected.agentType
+    && previous.model && isModelAvailableForAgent(selected.agentType, previous.model, agentModels)
     && getModelFamily(selected.agentType, previous.model) === getModelFamily(selected.agentType, selected.model)) {
     selected = { ...selected, model: previous.model, effort: previous.effort ?? selected.effort };
   }
