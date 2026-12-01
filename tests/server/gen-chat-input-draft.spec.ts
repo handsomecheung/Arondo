@@ -44,8 +44,9 @@ test.describe("Gen chat input draft persistence", () => {
 
     // Verify input is cleared and draft is removed from localStorage
     await expect(input).toHaveValue("");
-    const clearedDraft = await page.evaluate(() => localStorage.getItem("arondo:chat-draft:gen"));
-    expect(clearedDraft).toBeNull();
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem("arondo:chat-draft:gen")))
+      .toBeNull();
   });
 
   test("restores input and retains draft in localStorage when send fails", async ({ page }) => {
@@ -99,7 +100,8 @@ test.describe("Gen chat input draft persistence", () => {
 
     // Now input is cleared and draft is removed
     await expect(input).toHaveValue("");
-    const draftAfterSuccess = await page.evaluate(() => localStorage.getItem("arondo:chat-draft:gen"));
-    expect(draftAfterSuccess).toBeNull();
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem("arondo:chat-draft:gen")))
+      .toBeNull();
   });
 });
