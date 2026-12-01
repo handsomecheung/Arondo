@@ -172,6 +172,7 @@ export default function InstalledSkills() {
       if (!query) return true;
       return (
         item.name.toLowerCase().includes(query) ||
+        Boolean(item.description?.toLowerCase().includes(query)) ||
         item.sources.some((src) => src.toLowerCase().includes(query)) ||
         item.allAgents.some((agent) => agent.toLowerCase().includes(query)) ||
         item.occurrences.some((occ) =>
@@ -257,7 +258,7 @@ export default function InstalledSkills() {
               <input
                 type="search"
                 className={local.searchInput}
-                placeholder="Filter by skill, repo, agent, or runner…"
+                placeholder="Filter by skill, description, repo, agent, or runner…"
                 value={skillFilter}
                 onChange={(e) => setSkillFilter(e.target.value)}
               />
@@ -377,6 +378,12 @@ export default function InstalledSkills() {
                                 )}
                               </div>
                             </div>
+
+                            {item.description && (
+                              <p className={local.skillDescription}>
+                                {item.description}
+                              </p>
+                            )}
 
                             {hasMissing && (
                               <div className={local.missingRow}>

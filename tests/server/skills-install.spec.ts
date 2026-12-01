@@ -487,6 +487,7 @@ test("installed skills subpage loads from cache by default, refreshes all runner
             {
               name: "shared-skill",
               path: "/home/a/.agents/skills/shared-skill",
+              description: "Shared automation helper across runners.",
               agents: ["Antigravity CLI", "Codex", "Claude Code", "OpenCode", "Pi"],
               source: "owner/shared",
               sourceUrl: "https://github.com/owner/shared.git",
@@ -494,6 +495,7 @@ test("installed skills subpage loads from cache by default, refreshes all runner
             {
               name: "alpha-only",
               path: "/home/a/.agents/skills/alpha-only",
+              description: "Alpha-only diagnostic workflow.",
               agents: ["Codex"],
               source: "owner/alpha",
             },
@@ -533,6 +535,9 @@ test("installed skills subpage loads from cache by default, refreshes all runner
   await page.getByRole("button", { name: "Refresh all", exact: true }).click();
   await expect(page.getByText("owner/alpha", { exact: true })).toBeVisible();
   await expect(page.getByText("owner/shared", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Shared automation helper across runners."),
+  ).toBeVisible();
   await expect(page.getByText("/home/a/.agents/skills/shared-skill")).toHaveCount(0);
   await expect(page.getByText("Missing on: Beta Runner")).toBeVisible();
   await expect(

@@ -248,3 +248,96 @@ printf ']\n'
 		t.Fatalf("expected large raw output, got %d bytes", len(raw))
 	}
 }
+
+func TestParseSkillFrontmatterDescription(t *testing.T) {
+	cases := []struct {
+		name string
+		md   string
+		want string
+	}{
+		{
+			name: "inline",
+			md:   "---\nname: a\ndescription: Single line description.\n---\n# Body",
+			want: "Single line description.",
+		},
+		{
+			name: "block pipe",
+			md:   "---\nname: b\ndescription: |\n  Line one.\n  Line two.\ntriggers:\n  - x\n---\n",
+			want: "Line one. Line two.",
+		},
+		{
+			name: "block folded",
+			md:   "---\nname: c\ndescription: >\n  Folded one\n  and two.\n---\n",
+			want: "Folded one and two.",
+		},
+		{
+			name: "double quoted",
+			md:   "---\nname: d\ndescription: \"Quoted \\\"value\\\" here\"\n---\n",
+			want: `Quoted "value" here`,
+		},
+		{
+			name: "single quoted",
+			md:   "---\nname: e\ndescription: 'It''s working'\n---\n",
+			want: "It's working",
+		},
+	}
+
+	for _, tc := range cases {
+		if got := parseSkillFrontmatterDescription(tc.md); got != tc.want {
+			t.Fatalf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestSkillDescriptionCacheSkipsUnchangedFilesAndRefreshesOnChange(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("ARONDO_CONFIG_DIR", filepath.Join(home, ".arondo"))
+	skillDir := filepath.Join(home, ".agents", "skills", "cached-skill")
+	if err := os.MkdirAll(skillDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	skillMD := filepath.Join(skillDir, "SKILL.md")
+	initialContent := "---\nname: cached-skill\ndescription: Initial description\n---\n"
+	if err := os.WriteFile(skillMD, []byte(initialContent), 0644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(skillMD)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	items := []installedSkillItem{{Name: "cached-skill", Path: skillDir}}
+	populateSkillDescriptions(items, home)
+	if items[0].Description != "Initial description" {
+		t.Fatalf("unexpected description: %q", items[0].Description)
+	}
+
+	// Overwrite with same byte length and restore original mtime to verify cache hit skips file read.
+	sameSizeContent := "---\nname: cached-skill\ndescription: Mutated description\n---\n"
+	if len(sameSizeContent) != len(initialContent) {
+		t.Fatalf("test setup length mismatch: %d != %d", len(sameSizeContent), len(initialContent))
+	}
+	if err := os.WriteFile(skillMD, []byte(sameSizeContent), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(skillMD, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+
+	cachedItems := []installedSkillItem{{Name: "cached-skill", Path: skillDir}}
+	populateSkillDescriptions(cachedItems, home)
+	if cachedItems[0].Description != "Initial description" {
+		t.Fatalf("expected cached description, got %q", cachedItems[0].Description)
+	}
+
+	// Changing file size invalidates the cache entry and reads the updated SKILL.md.
+	updatedContent := "---\nname: cached-skill\ndescription: Updated longer description\n---\n"
+	if err := os.WriteFile(skillMD, []byte(updatedContent), 0644); err != nil {
+		t.Fatal(err)
+	}
+	refreshedItems := []installedSkillItem{{Name: "cached-skill", Path: skillDir}}
+	populateSkillDescriptions(refreshedItems, home)
+	if refreshedItems[0].Description != "Updated longer description" {
+		t.Fatalf("expected refreshed description, got %q", refreshedItems[0].Description)
+	}
+}

@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -200,6 +202,7 @@ func (b *skillOutput) Write(p []byte) (int, error) {
 type installedSkillItem struct {
 	Name        string   `json:"name"`
 	Path        string   `json:"path"`
+	Description string   `json:"description,omitempty"`
 	Scope       string   `json:"scope,omitempty"`
 	Agents      []string `json:"agents,omitempty"`
 	Source      string   `json:"source,omitempty"`
@@ -274,7 +277,183 @@ func listInstalledSkills(done <-chan struct{}) ([]installedSkillItem, string, er
 	if skills == nil {
 		skills = []installedSkillItem{}
 	}
+	populateSkillDescriptions(skills, home)
 	return skills, rawText, nil
+}
+
+var skillDescCacheMu sync.Mutex
+
+type skillDescriptionCacheEntry struct {
+	ModTimeUnixNano int64  `json:"modTimeUnixNano"`
+	Size            int64  `json:"size"`
+	Description     string `json:"description"`
+}
+
+func skillDescriptionCachePath(home string) string {
+	configDir := os.Getenv("ARONDO_CONFIG_DIR")
+	if configDir == "" {
+		configDir = filepath.Join(home, ".arondo")
+	}
+	return filepath.Join(configDir, "cache", "skill-descriptions.json")
+}
+
+func populateSkillDescriptions(skills []installedSkillItem, home string) {
+	if len(skills) == 0 {
+		return
+	}
+	skillDescCacheMu.Lock()
+	defer skillDescCacheMu.Unlock()
+
+	cachePath := skillDescriptionCachePath(home)
+	cache := make(map[string]skillDescriptionCacheEntry)
+	if raw, err := os.ReadFile(cachePath); err == nil {
+		_ = json.Unmarshal(raw, &cache)
+	}
+
+	dirty := false
+	seen := make(map[string]bool, len(skills))
+
+	for i := range skills {
+		skillPath := strings.TrimSpace(skills[i].Path)
+		if skillPath == "" {
+			continue
+		}
+		if strings.HasPrefix(skillPath, "~/") {
+			skillPath = filepath.Join(home, skillPath[2:])
+		}
+		seen[skillPath] = true
+
+		skillMD := filepath.Join(skillPath, "SKILL.md")
+		info, err := os.Stat(skillMD)
+		if err != nil {
+			if _, ok := cache[skillPath]; ok {
+				delete(cache, skillPath)
+				dirty = true
+			}
+			continue
+		}
+
+		modTime := info.ModTime().UnixNano()
+		size := info.Size()
+		if cached, ok := cache[skillPath]; ok && cached.ModTimeUnixNano == modTime && cached.Size == size {
+			skills[i].Description = cached.Description
+			continue
+		}
+
+		desc := readSkillFrontmatterDescription(skillMD)
+		skills[i].Description = desc
+		cache[skillPath] = skillDescriptionCacheEntry{
+			ModTimeUnixNano: modTime,
+			Size:            size,
+			Description:     desc,
+		}
+		dirty = true
+	}
+
+	for pathKey := range cache {
+		if !seen[pathKey] {
+			delete(cache, pathKey)
+			dirty = true
+		}
+	}
+
+	if !dirty {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
+		return
+	}
+	encoded, err := json.Marshal(cache)
+	if err != nil {
+		return
+	}
+	tmpPath := cachePath + ".tmp"
+	if err := os.WriteFile(tmpPath, encoded, 0o644); err != nil {
+		return
+	}
+	_ = os.Rename(tmpPath, cachePath)
+}
+
+func readSkillFrontmatterDescription(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+
+	// Frontmatter is always near the top; cap reads at 16 KiB to keep parsing bounded.
+	data, err := io.ReadAll(io.LimitReader(f, 16*1024))
+	if err != nil {
+		return ""
+	}
+	return parseSkillFrontmatterDescription(string(data))
+}
+
+func parseSkillFrontmatterDescription(content string) string {
+	content = strings.TrimPrefix(content, "\xef\xbb\xbf")
+	content = strings.ReplaceAll(content, "\r\n", "\n")
+	lines := strings.Split(content, "\n")
+	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
+		return ""
+	}
+
+	endIdx := len(lines)
+	for i := 1; i < len(lines); i++ {
+		if strings.TrimSpace(lines[i]) == "---" {
+			endIdx = i
+			break
+		}
+	}
+
+	fmLines := lines[1:endIdx]
+	for i := 0; i < len(fmLines); i++ {
+		line := fmLines[i]
+		if !strings.HasPrefix(line, "description:") {
+			continue
+		}
+		rawVal := strings.TrimSpace(strings.TrimPrefix(line, "description:"))
+		if rawVal == "" || rawVal == "|" || rawVal == "|-" || rawVal == "|+" || rawVal == ">" || rawVal == ">-" || rawVal == ">+" {
+			var block []string
+			for j := i + 1; j < len(fmLines); j++ {
+				next := fmLines[j]
+				trimmed := strings.TrimSpace(next)
+				if trimmed == "" {
+					continue
+				}
+				if next[0] != ' ' && next[0] != '\t' {
+					break
+				}
+				block = append(block, trimmed)
+			}
+			return strings.Join(block, " ")
+		}
+
+		if strings.HasPrefix(rawVal, "\"") && strings.HasSuffix(rawVal, "\"") && len(rawVal) >= 2 {
+			if unquoted, err := strconv.Unquote(rawVal); err == nil {
+				return strings.Join(strings.Fields(unquoted), " ")
+			}
+			return strings.Join(strings.Fields(rawVal[1:len(rawVal)-1]), " ")
+		}
+		if strings.HasPrefix(rawVal, "'") && strings.HasSuffix(rawVal, "'") && len(rawVal) >= 2 {
+			unquoted := strings.ReplaceAll(rawVal[1:len(rawVal)-1], "''", "'")
+			return strings.Join(strings.Fields(unquoted), " ")
+		}
+
+		parts := []string{rawVal}
+		for j := i + 1; j < len(fmLines); j++ {
+			next := fmLines[j]
+			trimmed := strings.TrimSpace(next)
+			if trimmed == "" {
+				continue
+			}
+			if next[0] != ' ' && next[0] != '\t' {
+				break
+			}
+			parts = append(parts, trimmed)
+		}
+		return strings.Join(parts, " ")
+	}
+	return ""
 }
 
 func extractJSONArray(data []byte) []byte {

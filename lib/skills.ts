@@ -87,6 +87,7 @@ export interface SkillInstallJob extends SkillInstallInput {
 export interface InstalledSkill {
   name: string;
   path: string;
+  description?: string;
   scope?: string;
   agents?: string[];
   source?: string;
@@ -101,6 +102,7 @@ export interface RunnerSkillOccurrence {
   runnerName: string;
   hostname?: string;
   path: string;
+  description?: string;
   agents: string[];
   source?: string;
   sourceUrl?: string;
@@ -110,6 +112,7 @@ export interface RunnerSkillOccurrence {
 
 export interface MergedInstalledSkill {
   name: string;
+  description?: string;
   sources: string[];
   sourceUrls: string[];
   allAgents: string[];
@@ -128,6 +131,7 @@ export function mergeInstalledSkillsByRunner(
     string,
     {
       name: string;
+      description?: string;
       sources: Set<string>;
       sourceUrls: Set<string>;
       allAgents: Set<string>;
@@ -151,6 +155,10 @@ export function mergeInstalledSkillsByRunner(
         };
         byName.set(key, merged);
       }
+      const description = skill.description?.trim() || undefined;
+      if (!merged.description && description) {
+        merged.description = description;
+      }
       if (skill.source) merged.sources.add(skill.source);
       if (skill.sourceUrl) merged.sourceUrls.add(skill.sourceUrl);
       const agents = Array.isArray(skill.agents)
@@ -162,6 +170,7 @@ export function mergeInstalledSkillsByRunner(
         runnerName: entry.runnerName,
         hostname: entry.hostname,
         path: skill.path,
+        description,
         agents,
         source: skill.source,
         sourceUrl: skill.sourceUrl,
@@ -174,6 +183,7 @@ export function mergeInstalledSkillsByRunner(
   return Array.from(byName.values())
     .map((item) => ({
       name: item.name,
+      description: item.description,
       sources: Array.from(item.sources),
       sourceUrls: Array.from(item.sourceUrls),
       allAgents: Array.from(item.allAgents).sort((a, b) =>

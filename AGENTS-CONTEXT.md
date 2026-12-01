@@ -270,6 +270,7 @@ tests/                  # Playwright integration tests
   agent-sessions.json  # Agent session map: { "agy": {}, "codex": {}, "opencode": {} }
   cache/
     installed-skills.json # Cached per-runner global skills snapshots populated on manual refresh
+    skill-descriptions.json # Runner-side mtime/size-keyed cache of parsed SKILL.md descriptions
     once/               # Cached outputs for single-use sessions (keyed by prompt SHA-256, expire after 7 days; metadata in ${hash}.meta.json)
   sessions/
     [sessionId]/
@@ -333,7 +334,7 @@ All messages use a JSON envelope: `{ id, type, method, payload }`.
 | `rules.sync` | S→R request | Write global agent rules block into `~/.gemini/GEMINI.md`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`, and `~/.pi/agent/AGENTS.md` |
 | `rules.remove` | S→R request | Strip the previously synced rules block from the same five files |
 | `skills.install` | S→R request | Install a named skill globally with Skills CLI (`skills@latest`); deduplicated locations, success/skipped/failed results, explicit replacement policy |
-| `skills.list` | S→R request | Query globally installed skills on the runner (`npx skills list -g --json`) |
+| `skills.list` | S→R request | Query globally installed skills on the runner (`npx skills list -g --json`) with cached `SKILL.md` descriptions |
 | `info.fetch` | S→R request | Request quota/info fetch for an agent binary on the runner (includes `method: "AUTO" \| "LLM"`) |
 | `quota.interactiveStep` | R→S request | Runner sends captured terminal screen during LLM interactive quota loop; server returns action decision (`need_action` with keysToSend, `quota_extracted`, `failed`) |
 | `quota.update` | R→S event | Runner reports parsed quota data to server |

@@ -171,6 +171,7 @@ test("mergeInstalledSkillsByRunner merges skills across runners and sorts alphab
         {
           name: "alpha-skill",
           path: "/home/a/.agents/skills/alpha-skill",
+          description: "Alpha skill purpose",
           agents: ["Codex"],
           source: "owner/alpha",
         },
@@ -193,6 +194,7 @@ test("mergeInstalledSkillsByRunner merges skills across runners and sorts alphab
 
   assert.equal(merged.length, 2);
   assert.equal(merged[0].name, "alpha-skill");
+  assert.equal(merged[0].description, "Alpha skill purpose");
   assert.deepEqual(merged[0].sources, ["owner/alpha"]);
   assert.deepEqual(merged[0].allAgents, ["Codex", "OpenCode"]);
   assert.equal(merged[0].occurrences.length, 2);
