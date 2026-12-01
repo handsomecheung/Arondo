@@ -41,6 +41,11 @@ async function getUninstallRoute() {
   return mod.POST;
 }
 
+async function getInstallRoute() {
+  const mod = await import("../../app/api/skills/install/route");
+  return mod.POST;
+}
+
 test("GET /api/skills/installed requires admin role", async () => {
   const GET = await getRoute();
   const req = new NextRequest("http://localhost/api/skills/installed?runnerId=r1", {
@@ -389,4 +394,42 @@ test("POST /api/skills/uninstall dispatches across all connected runners and upd
   const r2Entry = cacheData.runners.find((r: { runnerId: string }) => r.runnerId === "r2");
   assert.deepEqual(r1Entry.skills, []);
   assert.equal(r2Entry.skills.length, 2);
+});
+
+test("POST /api/skills/install targets all agents across all connected runners and ignores offline runners", async (t) => {
+  const POSTInstall = await getInstallRoute();
+
+  t.mock.method(runnerManager, "getAllKnownRunners", async () => [
+    { id: "r1", name: "Runner 1", connected: true, capabilities: ["skills.install"] },
+    { id: "r2", name: "Runner 2", connected: false, capabilities: ["skills.install"] },
+    { id: "r3", name: "Runner 3", connected: true, capabilities: [] },
+  ]);
+  t.mock.method(runnerManager, "getRunner", (id: string) => ({
+    info: { id, name: id === "r1" ? "Runner 1" : "Runner 3", connected: true },
+  }));
+  t.mock.method(runnerManager, "sendRequest", async () => ({
+    results: [
+      { agent: "codex", status: "success", output: "ok" },
+      { agent: "claude-code", status: "success", output: "ok" },
+      { agent: "antigravity-cli", status: "success", output: "ok" },
+    ],
+  }));
+
+  const res = await POSTInstall(
+    new NextRequest("http://localhost/api/skills/install", {
+      method: "POST",
+      headers: { "x-arondo-token": "admin-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        source: "owner/repo",
+        skill: "my-skill",
+        replace: false,
+      }),
+    }),
+  );
+  assert.equal(res.status, 202);
+  const job = await res.json();
+  assert.deepEqual(job.targets, [
+    { runnerId: "r1", agents: ["codex", "claude-code", "antigravity-cli"] },
+  ]);
+  assert.equal(job.results.length, 3);
 });

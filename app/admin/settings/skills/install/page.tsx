@@ -11,7 +11,6 @@ import styles from "@/components/admin/SettingsForm.module.css";
 import local from "../skills.module.css";
 import {
   BUILTIN_SKILLS,
-  availableSkillInstallGroups,
   groupSkillInstallResults,
   skillInstallError,
   skillInstallGroup,
@@ -21,14 +20,9 @@ import {
 } from "@/lib/skills";
 import type { Runner } from "../../settings-data";
 
-function availableAgents(runner: Runner) {
-  return availableSkillInstallGroups(runner.agents);
-}
-
 export default function InstallSkillsPage() {
   const router = useRouter();
   const [runners, setRunners] = useState<Runner[]>([]);
-  const [selected, setSelected] = useState<Record<string, string[]>>({});
   const [source, setSource] = useState("");
   const [skill, setSkill] = useState("");
   const [replace, setReplace] = useState(false);
@@ -59,30 +53,6 @@ export default function InstallSkillsPage() {
       ]);
       setRunners(nextRunners);
       setJobs(nextJobs);
-      const defaultRunner = nextRunners.find(
-        (runner) =>
-          runner.connected &&
-          runner.capabilities?.includes("skills.install") &&
-          availableAgents(runner).length,
-      );
-      setSelected((previous) =>
-        Object.fromEntries(
-          nextRunners.map((runner) => [
-            runner.id,
-            runner.connected && runner.capabilities?.includes("skills.install")
-              ? (
-                  previous[runner.id] ??
-                  (Object.keys(previous).length === 0 &&
-                  runner.id === defaultRunner?.id
-                    ? availableAgents(runner).map((agent) => agent.id)
-                    : [])
-                ).filter((id) =>
-                  availableAgents(runner).some((agent) => agent.id === id),
-                )
-              : [],
-          ]),
-        ),
-      );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -163,15 +133,11 @@ export default function InstallSkillsPage() {
     }
   }
 
-  const targets = runners.flatMap((runner) => {
-    const agents = availableAgents(runner)
-      .filter((group) => selected[runner.id]?.includes(group.id))
-      .map((group) => group.agent);
-    return agents.length ? [{ runnerId: runner.id, agents }] : [];
-  });
-  const targetCount = targets.reduce(
-    (total, target) => total + target.agents.length,
-    0,
+  const readyRunners = runners.filter(
+    (runner) =>
+      runner.connected &&
+      (!Array.isArray(runner.capabilities) ||
+        runner.capabilities.includes("skills.install")),
   );
 
   async function install() {
@@ -179,7 +145,6 @@ export default function InstallSkillsPage() {
       source: source.trim(),
       skill: skill.trim(),
       replace,
-      targets,
     };
     const validation = skillInstallError(input);
     if (validation) {
@@ -204,38 +169,6 @@ export default function InstallSkillsPage() {
     } finally {
       setSubmitting(false);
     }
-  }
-
-  function selectFailed(job: SkillInstallJob) {
-    setSource(job.source);
-    setSkill(job.skill ?? job.skills?.join(", ") ?? "");
-    setReplace(job.replace);
-    setSelected(
-      Object.fromEntries(
-        runners.map((runner) => [
-          runner.id,
-          job.results
-            .filter(
-              (result) =>
-                result.runnerId === runner.id &&
-                result.status === "failed" &&
-                runner.connected &&
-                runner.capabilities?.includes("skills.install") &&
-                availableAgents(runner).some(
-                  (agent) => agent.id === skillInstallGroup(result.agent)?.id,
-                ),
-            )
-            .map(
-              (result) => skillInstallGroup(result.agent)?.id ?? result.agent,
-            ),
-        ]),
-      ),
-    );
-    setNotice(
-      "Failed targets selected. If a previous attempt wrote the skill, enable Replace existing skill before installing again.",
-    );
-    window.scrollTo({ top: 0 });
-    document.getElementById("skill-source")?.focus();
   }
 
   return (
@@ -350,101 +283,18 @@ export default function InstallSkillsPage() {
               />
             </SettingsField>
             <p className={local.hint}>
-              Installs for the runner&apos;s user across all projects. Each
+              Installs globally to all agents (Codex / OpenCode / Pi, Claude
+              Code, Antigravity CLI) across all connected runners (
+              {readyRunners.length} ready). Offline runners are ignored. Each
               runner needs Node.js 22.20+, npm, and npx, plus Git.
             </p>
-            <h2>Runners &amp; agents</h2>
-            <p className={local.hint}>
-              Choose agents below to include additional runners. Codex,
-              OpenCode, and Pi share one installation in{" "}
-              <code>~/.agents/skills</code>.
-            </p>
-            <button type="button" onClick={() => void refresh()}>
-              Refresh runners
-            </button>
-            {!loading && !runners.length && (
-              <p>No runners registered. Connect a runner to install skills.</p>
+            {!loading && readyRunners.length === 0 && (
+              <p className={local.hint}>
+                {runners.length === 0
+                  ? "No runners registered. Connect a runner to install skills."
+                  : "No connected runners with skill installation support are available."}
+              </p>
             )}
-            <div className={local.runners}>
-              {runners.map((runner) => {
-                const agents = availableAgents(runner);
-                const supported =
-                  runner.capabilities?.includes("skills.install");
-                const busy = jobs.some((job) =>
-                  job.results.some(
-                    (result) =>
-                      result.runnerId === runner.id &&
-                      result.status === "running",
-                  ),
-                );
-                const disabled = !runner.connected || !supported || busy;
-                return (
-                  <fieldset
-                    key={runner.id}
-                    disabled={disabled}
-                    className={local.runner}
-                  >
-                    <legend>
-                      {runner.name}{" "}
-                      <span className={local.hint}>({runner.hostname})</span>
-                    </legend>
-                    <p className={local.hint}>
-                      {!runner.connected
-                        ? "Disconnected"
-                        : !supported
-                          ? "Update and restart this runner to enable skill installation."
-                          : busy
-                            ? "Installation in progress…"
-                            : !agents.length
-                              ? "No supported agents detected."
-                              : "Connected"}
-                    </p>
-                    {agents.length > 0 && (
-                      <label className={local.option}>
-                        <input
-                          type="checkbox"
-                          checked={agents.every((agent) =>
-                            selected[runner.id]?.includes(agent.id),
-                          )}
-                          onChange={(event) =>
-                            setSelected((previous) => ({
-                              ...previous,
-                              [runner.id]: event.target.checked
-                                ? agents.map((agent) => agent.id)
-                                : [],
-                            }))
-                          }
-                        />
-                        All agents on {runner.name}
-                      </label>
-                    )}
-                    <div className={local.agents}>
-                      {agents.map((agent) => (
-                        <label key={agent.id} className={local.option}>
-                          <input
-                            type="checkbox"
-                            checked={
-                              selected[runner.id]?.includes(agent.id) ?? false
-                            }
-                            onChange={(event) =>
-                              setSelected((previous) => ({
-                                ...previous,
-                                [runner.id]: event.target.checked
-                                  ? [...(previous[runner.id] ?? []), agent.id]
-                                  : (previous[runner.id] ?? []).filter(
-                                      (id) => id !== agent.id,
-                                    ),
-                              }))
-                            }
-                          />
-                          {agent.name}
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                );
-              })}
-            </div>
             <label className={local.option}>
               <input
                 type="checkbox"
@@ -460,12 +310,10 @@ export default function InstallSkillsPage() {
             <div className={styles.actions}>
               <button
                 type="submit"
-                disabled={!targetCount || running}
+                disabled={readyRunners.length === 0 || running}
                 className={local.install}
               >
-                {submitting
-                  ? "Starting…"
-                  : `Install to ${targetCount} location${targetCount === 1 ? "" : "s"}`}
+                {submitting ? "Starting…" : "Install"}
               </button>
               <button
                 type="button"
@@ -531,15 +379,6 @@ export default function InstallSkillsPage() {
                 </li>
               ))}
             </ul>
-            {job.results.some((result) => result.status === "failed") && (
-              <button
-                type="button"
-                disabled={running || submitting}
-                onClick={() => selectFailed(job)}
-              >
-                Select failed targets
-              </button>
-            )}
           </article>
         ))}
       </section>

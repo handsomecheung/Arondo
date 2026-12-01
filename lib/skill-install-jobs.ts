@@ -82,12 +82,13 @@ export async function createSkillInstallJob(
   input: SkillInstallInput,
 ): Promise<SkillInstallJob> {
   await state().ready;
+  const normalizedTargets = (input.targets ?? []).map((target) => ({
+    ...target,
+    agents: uniqueSkillInstallAgents(target.agents),
+  }));
   input = {
     ...input,
-    targets: input.targets.map((target) => ({
-      ...target,
-      agents: uniqueSkillInstallAgents(target.agents),
-    })),
+    targets: normalizedTargets,
   };
   const jobs = state().jobs;
   if (
@@ -95,12 +96,12 @@ export async function createSkillInstallJob(
       job.results.some(
         (result) =>
           result.status === "running" &&
-          input.targets.some((target) => target.runnerId === result.runnerId),
+          normalizedTargets.some((target) => target.runnerId === result.runnerId),
       ),
     )
   ) {
     throw new Error(
-      "A skill installation is already running on a selected runner.",
+      "A skill installation is already running on a connected runner.",
     );
   }
   const skills = input.skills && input.skills.length
@@ -113,7 +114,7 @@ export async function createSkillInstallJob(
     skills,
     id: randomUUID(),
     createdAt: Date.now(),
-    results: input.targets.flatMap((target) =>
+    results: normalizedTargets.flatMap((target) =>
       target.agents.map((agent) => ({
         runnerId: target.runnerId,
         runnerName: runnerManager.getRunner(target.runnerId)!.info.name,
@@ -139,7 +140,7 @@ export async function createSkillInstallJob(
     pruned.map((entry) => fs.rm(jobFile(entry.id), { force: true })),
   );
   void Promise.all(
-    input.targets.map(async (target) => {
+    normalizedTargets.map(async (target) => {
       const results = job.results.filter(
         (result) => result.runnerId === target.runnerId,
       );

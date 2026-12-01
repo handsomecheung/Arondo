@@ -46,17 +46,6 @@ export function uniqueSkillInstallAgents(agents: string[]) {
   });
 }
 
-export function availableSkillInstallGroups(binaries: string[] = []) {
-  return SKILL_INSTALL_GROUPS.flatMap((group) => {
-    const agent = SKILL_AGENTS.find(
-      (candidate) =>
-        group.agents.includes(candidate.id) &&
-        binaries.includes(candidate.binary),
-    );
-    return agent ? [{ ...group, agent: agent.id }] : [];
-  });
-}
-
 export interface SkillTarget {
   runnerId: string;
   agents: string[];
@@ -67,7 +56,7 @@ export interface SkillInstallInput {
   skill?: string;
   skills?: string[];
   replace: boolean;
-  targets: SkillTarget[];
+  targets?: SkillTarget[];
 }
 
 export interface SkillInstallResult {
@@ -362,31 +351,8 @@ export function skillInstallError(
   if (skills.length === 0 || skills.some((name) => !isSkillNameValid(name))) {
     return "Enter valid skill name(s) from SKILL.md (letters, numbers, dots, underscores, or hyphens).";
   }
-  if (
-    typeof input.replace !== "boolean" ||
-    !Array.isArray(input.targets) ||
-    input.targets.length < 1 ||
-    input.targets.length > 50
-  ) {
-    return "Select at least one runner and agent.";
-  }
-  const runners = new Set<string>();
-  for (const target of input.targets) {
-    if (
-      !target ||
-      typeof target.runnerId !== "string" ||
-      runners.has(target.runnerId) ||
-      !Array.isArray(target.agents) ||
-      !target.agents.length ||
-      target.agents.length > SKILL_AGENTS.length ||
-      new Set(target.agents).size !== target.agents.length ||
-      target.agents.some(
-        (agent) => !SKILL_AGENTS.some((candidate) => candidate.id === agent),
-      )
-    ) {
-      return "Invalid or duplicate runner/agent selection.";
-    }
-    runners.add(target.runnerId);
+  if (typeof input.replace !== "boolean") {
+    return "Invalid replacement option.";
   }
 }
 

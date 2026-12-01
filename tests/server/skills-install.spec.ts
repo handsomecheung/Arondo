@@ -128,14 +128,13 @@ test.afterAll(async ({ request }) => {
   if (directory) await fs.rm(directory, { recursive: true, force: true });
 });
 
-test("skill installation is admin-only and validates targets and source before dispatch", async ({
+test("skill installation is admin-only and validates source and skill before dispatch", async ({
   request,
 }) => {
   const input = {
     source: "owner/repo",
     skill: "opendesign",
     replace: false,
-    targets: [{ runnerId, agents: ["codex"] }],
   };
   for (const token of ["test-user-token-7890", "invalid"]) {
     const unauthorized = { "x-arondo-token": token };
@@ -160,28 +159,14 @@ test("skill installation is admin-only and validates targets and source before d
     { ...input, source: "/local/path" },
     { ...input, skill: "../escape" },
     { ...input, skill: "*" },
-    { ...input, targets: [] },
-    { ...input, targets: [{ runnerId, agents: ["codex", "codex"] }] },
-    { ...input, targets: [{ runnerId, agents: ["unsupported"] }] },
   ]) {
     expect(
       (await request.post("/api/skills/install", { headers, data })).status(),
     ).toBe(400);
   }
-  expect(
-    (
-      await request.post("/api/skills/install", {
-        headers,
-        data: {
-          ...input,
-          targets: [{ runnerId: "disconnected", agents: ["codex"] }],
-        },
-      })
-    ).status(),
-  ).toBe(409);
 });
 
-test("mobile UI installs once per location, retains partial results, and skips repeated installations", async ({
+test("mobile UI installs to all agents across all connected runners, retains partial results, and skips repeated installations", async ({
   page,
   request,
 }) => {
@@ -195,24 +180,17 @@ test("mobile UI installs once per location, retains partial results, and skips r
   ).toBeVisible();
   await page.getByRole("link", { name: "Install Skills", exact: true }).click();
   await expect(page).toHaveURL("/admin/settings/skills/install");
-  const group = page.getByRole("group", { name: /^Skills integration runner/ });
+  await expect(page.getByRole("checkbox")).toHaveCount(1);
   await expect(
-    group.getByRole("checkbox", { name: "Codex / OpenCode / Pi", exact: true }),
-  ).toBeChecked();
-  await expect(
-    group.getByRole("checkbox", { name: /^(Codex|OpenCode|Pi)$/ }),
-  ).toHaveCount(0);
-  await expect(group.getByRole("checkbox")).toHaveCount(4);
-  await expect(
-    page.getByRole("button", { name: "Install to 3 locations", exact: true }),
+    page.getByText(/Installs globally to all agents.*1 ready/i),
   ).toBeVisible();
   await expect(
-    group.getByRole("checkbox", { name: "Claude Code", exact: true }),
-  ).toBeChecked();
+    page.getByRole("button", { name: "Install", exact: true }),
+  ).toBeEnabled();
   const source = `owner/repo-$(touch injected);OpenDesign`;
   await page.getByRole("textbox", { name: "Skill source" }).fill(source);
   await page.getByRole("textbox", { name: "Skill name" }).fill("OpenDesign");
-  await page.getByRole("button", { name: /^Install to/ }).click();
+  await page.getByRole("button", { name: "Install", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Installation started");
   const initial = (
     await (await request.get("/api/skills/install", { headers })).json()
@@ -226,7 +204,6 @@ test("mobile UI installs once per location, retains partial results, and skips r
       source,
       skill: "OpenDesign",
       replace: false,
-      targets: [{ runnerId, agents: ["codex"] }],
     },
   });
   expect(duplicate.status()).toBe(409);
@@ -246,20 +223,17 @@ test("mobile UI installs once per location, retains partial results, and skips r
     .getByText("Installation log", { exact: true })
     .click();
   await expect(history).toContainText("Fixture: Claude installation failed");
-  await history.getByRole("button", { name: "Select failed targets" }).click();
-  await expect(
-    group.getByRole("checkbox", { name: "Codex / OpenCode / Pi", exact: true }),
-  ).not.toBeChecked();
-  await expect(
-    group.getByRole("checkbox", { name: "Claude Code", exact: true }),
-  ).toBeChecked();
+  await page.getByRole("textbox", { name: "Skill source" }).fill(source);
+  await page.getByRole("textbox", { name: "Skill name" }).fill("OpenDesign");
   await page
     .getByRole("checkbox", { name: "Replace existing skill", exact: true })
     .check();
   await page
-    .getByRole("button", { name: "Install to 1 location", exact: true })
+    .getByRole("button", { name: "Install", exact: true })
     .click();
-  await expect(history.getByText("Installed", { exact: true })).toHaveCount(3);
+  await expect(
+    history.locator("article").first().getByText("Installed", { exact: true }),
+  ).toHaveCount(3);
   const calls = (
     await fs.readFile(path.join(directory, "home", "calls.jsonl"), "utf8")
   )
@@ -270,7 +244,9 @@ test("mobile UI installs once per location, retains partial results, and skips r
     "codex",
     "claude-code",
     "antigravity-cli",
+    "codex",
     "claude-code",
+    "antigravity-cli",
   ]);
   expect(
     calls.every(
@@ -278,21 +254,15 @@ test("mobile UI installs once per location, retains partial results, and skips r
         args[1] === `skills@${SKILLS_CLI_VERSION}` && args[3] === source,
     ),
   ).toBe(true);
-  await group
-    .getByRole("checkbox", { name: "All agents on Skills integration runner" })
-    .check();
   await page
     .getByRole("checkbox", { name: "Replace existing skill", exact: true })
     .uncheck();
   await page
-    .getByRole("button", { name: "Install to 3 locations", exact: true })
+    .getByRole("button", { name: "Install", exact: true })
     .click();
   const latest = history.locator("article").first();
   await expect(latest.getByText("Skipped", { exact: true })).toHaveCount(3);
   await expect(latest.getByText("Failed", { exact: true })).toHaveCount(0);
-  await expect(
-    latest.getByRole("button", { name: "Select failed targets" }),
-  ).toHaveCount(0);
   await page.reload();
   await expect(
     history.locator("article").first().getByText("Skipped", { exact: true }),
@@ -301,18 +271,17 @@ test("mobile UI installs once per location, retains partial results, and skips r
     (await fs.readFile(path.join(directory, "home", "calls.jsonl"), "utf8"))
       .trim()
       .split("\n"),
-  ).toHaveLength(4);
+  ).toHaveLength(6);
   const deduplicated = await request.post("/api/skills/install", {
     headers,
     data: {
       source,
       skill: "OpenDesign",
       replace: false,
-      targets: [{ runnerId, agents: ["codex", "opencode", "pi"] }],
     },
   });
   expect(deduplicated.status()).toBe(202);
-  expect((await deduplicated.json()).results).toHaveLength(1);
+  expect((await deduplicated.json()).results).toHaveLength(3);
   await expect
     .poll(async () => {
       const jobs = await (
@@ -320,7 +289,7 @@ test("mobile UI installs once per location, retains partial results, and skips r
       ).json();
       return jobs[0].results.map((result: { status: string }) => result.status);
     })
-    .toEqual(["skipped"]);
+    .toEqual(["skipped", "skipped", "skipped"]);
   await expect(
     fs.stat(path.join(directory, "home", "injected")),
   ).rejects.toThrow();
@@ -349,7 +318,7 @@ test("mobile UI installs once per location, retains partial results, and skips r
   }
 });
 
-test("defaults to one compatible runner and keeps target edits local until installation", async ({
+test("shows connected runner count without runner/agent selection and keeps form local on cancel", async ({
   page,
 }) => {
   await page.addInitScript(() =>
@@ -419,8 +388,9 @@ test("defaults to one compatible runner and keeps target edits local until insta
   });
   await page.goto("/admin/settings/skills/install");
   await expect(
-    page.getByRole("checkbox", { name: "All agents on Recent runner" }),
-  ).toBeChecked();
+    page.getByText(/Installs globally to all agents.*2 ready/i),
+  ).toBeVisible();
+  await expect(page.getByRole("checkbox")).toHaveCount(1);
   await expect(
     page
       .getByRole("region", { name: "Installation history" })
@@ -432,24 +402,8 @@ test("defaults to one compatible runner and keeps target edits local until insta
       .getByText("Recent runner · Codex / OpenCode / Pi", { exact: true }),
   ).toHaveCount(1);
   await expect(
-    page.getByRole("checkbox", { name: "All agents on Other runner" }),
-  ).not.toBeChecked();
-  await expect(
-    page.getByRole("checkbox", { name: "All agents on Old runner" }),
-  ).toBeDisabled();
-  await expect(
-    page.getByRole("checkbox", { name: "All agents on Offline runner" }),
-  ).toBeDisabled();
-  await page
-    .getByRole("checkbox", { name: "All agents on Other runner" })
-    .check();
-  await expect(
-    page.getByRole("button", { name: "Install to 3 locations", exact: true }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Refresh runners" }).click();
-  await expect(
-    page.getByRole("checkbox", { name: "All agents on Other runner" }),
-  ).toBeChecked();
+    page.getByRole("button", { name: "Install", exact: true }),
+  ).toBeEnabled();
   await page
     .getByRole("textbox", { name: "Skill source" })
     .fill("owner/OpenDesign");

@@ -44,7 +44,7 @@ test("admin settings sections have separate pages with working return navigation
       await page.getByRole("link", { name: "Install Skills", exact: true }).click();
       await expect(page).toHaveURL("/admin/settings/skills/install");
       await expect(
-        page.getByRole("button", { name: /^Install to/ }),
+        page.getByRole("button", { name: "Install", exact: true }),
       ).toBeVisible();
       await expect(
         page.getByRole("button", { name: "Cancel", exact: true }),

@@ -6,9 +6,10 @@ import {
   getSkillInstallJobs,
 } from "@/lib/skill-install-jobs";
 import {
-  SKILL_AGENTS,
+  SKILL_INSTALL_GROUPS,
   skillInstallError,
   type SkillInstallInput,
+  type SkillTarget,
 } from "@/lib/skills";
 
 export async function GET(request: NextRequest) {
@@ -33,39 +34,47 @@ export async function POST(request: NextRequest) {
       ? skillInstallError(input)
       : "Invalid installation request.";
   if (error) return NextResponse.json({ error }, { status: 400 });
-  for (const target of input.targets) {
-    const runner = runnerManager.getRunner(target.runnerId)?.info;
-    if (!runner?.connected)
-      return NextResponse.json(
-        {
-          error: "A selected runner is disconnected. Refresh the runner list.",
-        },
-        { status: 409 },
-      );
-    if (!runner.capabilities.includes("skills.install")) {
-      return NextResponse.json(
-        {
-          error: `Update the runner ${runner.name} to enable skill installation.`,
-        },
-        { status: 409 },
-      );
-    }
-    for (const agent of target.agents) {
-      const binary = SKILL_AGENTS.find(
-        (candidate) => candidate.id === agent,
-      )!.binary;
-      if (!runner.agents.includes(binary)) {
-        return NextResponse.json(
-          { error: `${agent} is not installed on ${runner.name}.` },
-          { status: 400 },
-        );
-      }
-    }
+
+  const runners = await runnerManager.getAllKnownRunners();
+  const connectedRunners = runners.filter((runner) => runner.connected);
+  if (connectedRunners.length === 0) {
+    return NextResponse.json(
+      {
+        error:
+          runners.length === 0
+            ? "No runners registered. Connect a runner to install skills."
+            : "No connected runners are available.",
+      },
+      { status: 409 },
+    );
   }
+
+  const capableConnected = connectedRunners.filter(
+    (runner) =>
+      !Array.isArray(runner.capabilities) ||
+      runner.capabilities.includes("skills.install"),
+  );
+  if (capableConnected.length === 0) {
+    return NextResponse.json(
+      {
+        error:
+          "No connected runners with skill installation support are available.",
+      },
+      { status: 409 },
+    );
+  }
+
+  const allAgents = SKILL_INSTALL_GROUPS.map((group) => group.agents[0]);
+  const targets: SkillTarget[] = capableConnected.map((runner) => ({
+    runnerId: runner.id,
+    agents: allAgents,
+  }));
+
   try {
     const job = await createSkillInstallJob({
       ...input,
       source: input.source.trim(),
+      targets,
     });
     return NextResponse.json(job, { status: 202 });
   } catch (error) {

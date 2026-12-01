@@ -137,33 +137,6 @@
   color: white;
 }
 
-.runners {
-  display: grid;
-  gap: 12px;
-  margin: 16px 0;
-}
-
-.runner {
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  overflow-wrap: anywhere;
-}
-
-.runner legend {
-  max-width: 100%;
-  padding: 0 4px;
-  font-weight: 600;
-}
-
-.agents {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  margin-top: 8px;
-}
-
 .option {
   display: flex;
   align-items: center;
