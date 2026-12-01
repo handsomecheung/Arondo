@@ -263,6 +263,10 @@
   overflow-wrap: anywhere;
 }
 
+.repoLinkRow {
+  margin-top: 4px;
+}
+
 .repoLink {
   font-size: 11px;
   font-weight: 500;
@@ -284,6 +288,60 @@
   background: var(--bg-surface);
   color: var(--text-muted);
   white-space: nowrap;
+}
+
+.repoGroupMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.repoSelectedBadge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent);
+  background: var(--bg-surface);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.repoGroupMeta .repoToggleBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: auto;
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.repoGroupMeta .repoToggleBtn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.repoToggleIcon {
+  display: block;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.repoToggleIconExpanded {
+  transform: rotate(90deg);
 }
 
 .repoGroupContent {

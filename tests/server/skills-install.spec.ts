@@ -570,17 +570,50 @@ test("installed skills subpage loads from cache by default, refreshes all runner
   await page.getByRole("button", { name: "Refresh all", exact: true }).click();
   await expect(page.getByText("owner/alpha", { exact: true })).toBeVisible();
   await expect(page.getByText("owner/shared", { exact: true })).toBeVisible();
+  // Verify toggle button icon and text fit cleanly on mobile (390px)
+  const toggleBtn = page.getByRole("button", { name: "Expand owner/shared", exact: true });
+  const toggleMetrics = await toggleBtn.evaluate((btn) => {
+    const svg = btn.querySelector("svg");
+    const span = btn.querySelector("span");
+    const btnRect = btn.getBoundingClientRect();
+    const svgRect = svg?.getBoundingClientRect();
+    const spanRect = span?.getBoundingClientRect();
+    return {
+      btnWidth: btnRect.width,
+      svgWidth: svgRect?.width ?? 0,
+      svgHeight: svgRect?.height ?? 0,
+      spanWidth: spanRect?.width ?? 0,
+    };
+  });
+  expect(toggleMetrics.svgWidth).toBeGreaterThanOrEqual(13);
+  expect(toggleMetrics.svgHeight).toBeGreaterThanOrEqual(13);
+  expect(toggleMetrics.btnWidth).toBeGreaterThan(
+    toggleMetrics.svgWidth + toggleMetrics.spanWidth,
+  );
+  // Repo groups are collapsed by default
+  await expect(page.getByText("shared-skill", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("alpha-only", { exact: true })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Expand owner/shared", exact: true }).click();
   await expect(
     page.getByText("Shared automation helper across runners."),
   ).toBeVisible();
   await expect(page.getByText("/home/a/.agents/skills/shared-skill")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Expand owner/alpha", exact: true }).click();
   await expect(page.getByText("Missing on: Beta Runner")).toBeVisible();
   await expect(
     page.getByText("Alpha Runner missing agents: Antigravity CLI, Claude Code, OpenCode, Pi"),
   ).toBeVisible();
   expect(liveQueries).toBe(2);
 
+  await page.getByRole("button", { name: "Collapse owner/shared", exact: true }).click();
+  await expect(page.getByText("shared-skill", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Collapse owner/alpha", exact: true }).click();
+  await expect(page.getByText("alpha-only", { exact: true })).toHaveCount(0);
+
   await page.getByRole("button", { name: "Partial", exact: true }).click();
+  await page.getByRole("button", { name: "Expand owner/alpha", exact: true }).click();
   await expect(page.getByText("alpha-only", { exact: true })).toBeVisible();
   await expect(page.getByText("shared-skill", { exact: true })).toHaveCount(0);
   await expect(page.getByText("owner/shared", { exact: true })).toHaveCount(0);
@@ -590,6 +623,7 @@ test("installed skills subpage loads from cache by default, refreshes all runner
   await expect(page.getByText("shared-skill", { exact: true })).toBeVisible();
   await expect(page.getByText("alpha-only", { exact: true })).toHaveCount(0);
   await page.getByRole("searchbox").fill("");
+  await page.getByRole("button", { name: "Expand owner/shared", exact: true }).click();
 
   // Multi-select by clicking skill cards and uninstalling multiple skills at once
   const uninstallButton = page.getByRole("button", { name: /^Uninstall/ });

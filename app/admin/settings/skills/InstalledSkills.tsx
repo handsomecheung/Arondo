@@ -51,6 +51,9 @@ export default function InstalledSkills() {
   const [uninstallErrors, setUninstallErrors] = useState<UninstallError[]>([]);
   const [skillFilter, setSkillFilter] = useState("");
   const [coverageFilter, setCoverageFilter] = useState<CoverageFilter>("all");
+  const [expandedRepos, setExpandedRepos] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [selectedSkills, setSelectedSkills] = useState<Set<string>>(
     () => new Set(),
   );
@@ -229,6 +232,18 @@ export default function InstalledSkills() {
         next.delete(skillName);
       } else {
         next.add(skillName);
+      }
+      return next;
+    });
+  }
+
+  function toggleRepoGroup(repo: string) {
+    setExpandedRepos((prev) => {
+      const next = new Set(prev);
+      if (next.has(repo)) {
+        next.delete(repo);
+      } else {
+        next.add(repo);
       }
       return next;
     });
@@ -523,13 +538,68 @@ export default function InstalledSkills() {
             </p>
           ) : (
             <div className={local.repoGroups}>
-              {repoGroups.map((group) => (
-                <details key={group.repo} open className={local.repoGroup}>
-                  <summary className={local.repoGroupSummary}>
-                    <div className={local.repoGroupTitleRow}>
-                      <span className={local.repoTitle}>{group.repo}</span>
-                      {group.sourceUrl &&
-                        /^https?:\/\//i.test(group.sourceUrl) && (
+              {repoGroups.map((group) => {
+                const isExpanded =
+                  skillFilter.trim().length > 0 ||
+                  expandedRepos.has(group.repo);
+                const selectedInGroup = group.skills.filter((item) =>
+                  selectedSkills.has(item.name),
+                ).length;
+
+                return (
+                  <div key={group.repo} className={local.repoGroup}>
+                    <div
+                      className={local.repoGroupSummary}
+                      onClick={() => toggleRepoGroup(group.repo)}
+                    >
+                      <div className={local.repoGroupTitleRow}>
+                        <span className={local.repoTitle}>{group.repo}</span>
+                      </div>
+                      <div className={local.repoGroupMeta}>
+                        {selectedInGroup > 0 && (
+                          <span className={local.repoSelectedBadge}>
+                            {selectedInGroup} selected
+                          </span>
+                        )}
+                        <span className={local.repoCountBadge}>
+                          {group.skills.length} skill
+                          {group.skills.length === 1 ? "" : "s"}
+                        </span>
+                        <button
+                          type="button"
+                          className={local.repoToggleBtn}
+                          aria-expanded={isExpanded}
+                          aria-label={
+                            isExpanded
+                              ? `Collapse ${group.repo}`
+                              : `Expand ${group.repo}`
+                          }
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleRepoGroup(group.repo);
+                          }}
+                        >
+                          <svg
+                            width="14"
+                            height="14"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.25"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            className={`${local.repoToggleIcon} ${isExpanded ? local.repoToggleIconExpanded : ""}`}
+                            aria-hidden="true"
+                          >
+                            <polyline points="9 18 15 12 9 6" />
+                          </svg>
+                          <span>{isExpanded ? "Collapse" : "Expand"}</span>
+                        </button>
+                      </div>
+                    </div>
+                    {group.sourceUrl &&
+                      /^https?:\/\//i.test(group.sourceUrl) && (
+                        <div className={local.repoLinkRow}>
                           <a
                             href={group.sourceUrl}
                             target="_blank"
@@ -539,115 +609,113 @@ export default function InstalledSkills() {
                           >
                             {group.sourceUrl}
                           </a>
-                        )}
-                    </div>
-                    <span className={local.repoCountBadge}>
-                      {group.skills.length} skill
-                      {group.skills.length === 1 ? "" : "s"}
-                    </span>
-                  </summary>
+                        </div>
+                      )}
 
-                  <div className={local.repoGroupContent}>
-                    <div className={local.skillsGrid}>
-                      {group.skills.map((item) => {
-                        const presentRunnerIds = new Set(
-                          item.occurrences.map((occ) => occ.runnerId),
-                        );
-                        const missingRunners = entryList.filter(
-                          (entry) => !presentRunnerIds.has(entry.runnerId),
-                        );
-                        const missingAgentsByRunner = item.occurrences
-                          .map((occ) => ({
-                            runnerName: occ.runnerName,
-                            missing: getMissingSupportedAgents(occ.agents),
-                          }))
-                          .filter((entry) => entry.missing.length > 0);
-                        const hasMissing =
-                          missingRunners.length > 0 ||
-                          missingAgentsByRunner.length > 0;
-                        const primarySource = item.sources[0];
-                        const installHref = primarySource
-                          ? `/admin/settings/skills/install?source=${encodeURIComponent(primarySource)}&skill=${encodeURIComponent(item.name)}`
-                          : `/admin/settings/skills/install?skill=${encodeURIComponent(item.name)}`;
+                    {isExpanded && (
+                      <div className={local.repoGroupContent}>
+                        <div className={local.skillsGrid}>
+                          {group.skills.map((item) => {
+                            const presentRunnerIds = new Set(
+                              item.occurrences.map((occ) => occ.runnerId),
+                            );
+                            const missingRunners = entryList.filter(
+                              (entry) => !presentRunnerIds.has(entry.runnerId),
+                            );
+                            const missingAgentsByRunner = item.occurrences
+                              .map((occ) => ({
+                                runnerName: occ.runnerName,
+                                missing: getMissingSupportedAgents(occ.agents),
+                              }))
+                              .filter((entry) => entry.missing.length > 0);
+                            const hasMissing =
+                              missingRunners.length > 0 ||
+                              missingAgentsByRunner.length > 0;
+                            const primarySource = item.sources[0];
+                            const installHref = primarySource
+                              ? `/admin/settings/skills/install?source=${encodeURIComponent(primarySource)}&skill=${encodeURIComponent(item.name)}`
+                              : `/admin/settings/skills/install?skill=${encodeURIComponent(item.name)}`;
 
-                        const isSelected = selectedSkills.has(item.name);
+                            const isSelected = selectedSkills.has(item.name);
 
-                        return (
-                          <article
-                            key={item.name}
-                            className={`${local.skillItemCard} ${isSelected ? local.skillItemCardSelected : ""}`}
-                            onClick={() => {
-                              if (uninstalling) return;
-                              if (window.getSelection()?.toString()) return;
-                              toggleSkillSelection(item.name);
-                            }}
-                          >
-                            <div className={local.skillItemHeader}>
-                              <div className={local.skillItemTitleRow}>
-                                <input
-                                  type="checkbox"
-                                  className={local.skillCheckbox}
-                                  checked={isSelected}
-                                  disabled={uninstalling}
-                                  aria-label={`Select ${item.name}`}
-                                  onChange={() =>
-                                    toggleSkillSelection(item.name)
-                                  }
-                                  onClick={(e) => e.stopPropagation()}
-                                />
-                                <span className={local.skillItemName}>
-                                  {item.name}
-                                </span>
-                                {item.sources.length > 1 && (
-                                  <span className={local.skillItemSource}>
-                                    {item.sources.join(", ")}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            {item.description && (
-                              <p className={local.skillDescription}>
-                                {item.description}
-                              </p>
-                            )}
-
-                            {hasMissing && (
-                              <div className={local.missingRow}>
-                                <div className={local.missingDetails}>
-                                  {missingRunners.length > 0 && (
-                                    <div>
-                                      Missing on:{" "}
-                                      {missingRunners
-                                        .map((r) => r.runnerName)
-                                        .join(", ")}
-                                    </div>
-                                  )}
-                                  {missingAgentsByRunner.map((entry) => (
-                                    <div key={entry.runnerName}>
-                                      {entryList.length > 1
-                                        ? `${entry.runnerName} missing agents: `
-                                        : "Missing agents: "}
-                                      {entry.missing.join(", ")}
-                                    </div>
-                                  ))}
+                            return (
+                              <article
+                                key={item.name}
+                                className={`${local.skillItemCard} ${isSelected ? local.skillItemCardSelected : ""}`}
+                                onClick={() => {
+                                  if (uninstalling) return;
+                                  if (window.getSelection()?.toString()) return;
+                                  toggleSkillSelection(item.name);
+                                }}
+                              >
+                                <div className={local.skillItemHeader}>
+                                  <div className={local.skillItemTitleRow}>
+                                    <input
+                                      type="checkbox"
+                                      className={local.skillCheckbox}
+                                      checked={isSelected}
+                                      disabled={uninstalling}
+                                      aria-label={`Select ${item.name}`}
+                                      onChange={() =>
+                                        toggleSkillSelection(item.name)
+                                      }
+                                      onClick={(e) => e.stopPropagation()}
+                                    />
+                                    <span className={local.skillItemName}>
+                                      {item.name}
+                                    </span>
+                                    {item.sources.length > 1 && (
+                                      <span className={local.skillItemSource}>
+                                        {item.sources.join(", ")}
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
-                                <Link
-                                  href={installHref}
-                                  className={local.installLink}
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  Install…
-                                </Link>
-                              </div>
-                            )}
-                          </article>
-                        );
-                      })}
-                    </div>
+
+                                {item.description && (
+                                  <p className={local.skillDescription}>
+                                    {item.description}
+                                  </p>
+                                )}
+
+                                {hasMissing && (
+                                  <div className={local.missingRow}>
+                                    <div className={local.missingDetails}>
+                                      {missingRunners.length > 0 && (
+                                        <div>
+                                          Missing on:{" "}
+                                          {missingRunners
+                                            .map((r) => r.runnerName)
+                                            .join(", ")}
+                                        </div>
+                                      )}
+                                      {missingAgentsByRunner.map((entry) => (
+                                        <div key={entry.runnerName}>
+                                          {entryList.length > 1
+                                            ? `${entry.runnerName} missing agents: `
+                                            : "Missing agents: "}
+                                          {entry.missing.join(", ")}
+                                        </div>
+                                      ))}
+                                    </div>
+                                    <Link
+                                      href={installHref}
+                                      className={local.installLink}
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      Install…
+                                    </Link>
+                                  </div>
+                                )}
+                              </article>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                </details>
-              ))}
+                );
+              })}
             </div>
           )}
 
