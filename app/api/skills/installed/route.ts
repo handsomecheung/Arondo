@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
     const result = await runnerManager.sendRequest(
       runnerId,
       "skills.list",
-      {},
+      { runnerId },
       60_000,
     );
 

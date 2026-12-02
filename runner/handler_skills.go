@@ -318,11 +318,16 @@ type installedSkillItem struct {
 	Status      string   `json:"status,omitempty"`
 }
 
+type skillsListRequest struct {
+	RunnerID string `json:"runnerId"`
+}
+
 func (h *Handler) handleSkillsList(msg *Message) {
 	h.taskManager.activity.retainProcess()
 	go func() {
 		defer h.taskManager.activity.end()
-		skills, raw, err := listInstalledSkills(h.client.done)
+		req, _ := parsePayload[skillsListRequest](msg)
+		skills, raw, err := listInstalledSkills(req.RunnerID, h.client.done)
 		if err != nil {
 			h.sendError(msg.ID, "SKILLS_LIST_FAILED", err.Error())
 			return
@@ -334,7 +339,7 @@ func (h *Handler) handleSkillsList(msg *Message) {
 	}()
 }
 
-func listInstalledSkills(done <-chan struct{}) ([]installedSkillItem, string, error) {
+func listInstalledSkills(runnerID string, done <-chan struct{}) ([]installedSkillItem, string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, "", err
@@ -383,7 +388,7 @@ func listInstalledSkills(done <-chan struct{}) ([]installedSkillItem, string, er
 	if skills == nil {
 		skills = []installedSkillItem{}
 	}
-	populateSkillDescriptions(skills, home)
+	populateSkillDescriptions(skills, home, runnerID)
 	return skills, rawText, nil
 }
 
@@ -395,24 +400,29 @@ type skillDescriptionCacheEntry struct {
 	Description     string `json:"description"`
 }
 
-func skillDescriptionCachePath(home string) string {
+// skillDescriptionCachePath returns the per-runner descriptions cache path, or
+// "" when runnerID is not a safe single path segment.
+func skillDescriptionCachePath(home, runnerID string) string {
+	if runnerID == "" || runnerID == "." || runnerID == ".." || strings.ContainsAny(runnerID, "/\\\x00") {
+		return ""
+	}
 	configDir := os.Getenv("ARONDO_CONFIG_DIR")
 	if configDir == "" {
 		configDir = filepath.Join(home, ".arondo")
 	}
-	return filepath.Join(configDir, "cache", "skill-descriptions.json")
+	return filepath.Join(configDir, "cache", "skills", "runners", runnerID, "descriptions.json")
 }
 
-func populateSkillDescriptions(skills []installedSkillItem, home string) {
+func populateSkillDescriptions(skills []installedSkillItem, home, runnerID string) {
 	if len(skills) == 0 {
 		return
 	}
 	skillDescCacheMu.Lock()
 	defer skillDescCacheMu.Unlock()
 
-	cachePath := skillDescriptionCachePath(home)
+	cachePath := skillDescriptionCachePath(home, runnerID)
 	cache := make(map[string]skillDescriptionCacheEntry)
-	if raw, err := os.ReadFile(cachePath); err == nil {
+	if raw, err := readOptionalFile(cachePath); err == nil {
 		_ = json.Unmarshal(raw, &cache)
 	}
 
@@ -463,7 +473,7 @@ func populateSkillDescriptions(skills []installedSkillItem, home string) {
 		}
 	}
 
-	if !dirty {
+	if !dirty || cachePath == "" {
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
@@ -569,4 +579,11 @@ func extractJSONArray(data []byte) []byte {
 		return data[start : end+1]
 	}
 	return data
+}
+
+func readOptionalFile(path string) ([]byte, error) {
+	if path == "" {
+		return nil, os.ErrNotExist
+	}
+	return os.ReadFile(path)
 }

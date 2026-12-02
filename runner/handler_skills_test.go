@@ -208,7 +208,7 @@ exit 1
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	skills, raw, err := listInstalledSkills(make(chan struct{}))
+	skills, raw, err := listInstalledSkills("runner-1", make(chan struct{}))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -237,7 +237,7 @@ printf ']\n'
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	skills, raw, err := listInstalledSkills(make(chan struct{}))
+	skills, raw, err := listInstalledSkills("runner-1", make(chan struct{}))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -307,7 +307,7 @@ func TestSkillDescriptionCacheSkipsUnchangedFilesAndRefreshesOnChange(t *testing
 	}
 
 	items := []installedSkillItem{{Name: "cached-skill", Path: skillDir}}
-	populateSkillDescriptions(items, home)
+	populateSkillDescriptions(items, home, "runner-1")
 	if items[0].Description != "Initial description" {
 		t.Fatalf("unexpected description: %q", items[0].Description)
 	}
@@ -325,7 +325,7 @@ func TestSkillDescriptionCacheSkipsUnchangedFilesAndRefreshesOnChange(t *testing
 	}
 
 	cachedItems := []installedSkillItem{{Name: "cached-skill", Path: skillDir}}
-	populateSkillDescriptions(cachedItems, home)
+	populateSkillDescriptions(cachedItems, home, "runner-1")
 	if cachedItems[0].Description != "Initial description" {
 		t.Fatalf("expected cached description, got %q", cachedItems[0].Description)
 	}
@@ -336,7 +336,7 @@ func TestSkillDescriptionCacheSkipsUnchangedFilesAndRefreshesOnChange(t *testing
 		t.Fatal(err)
 	}
 	refreshedItems := []installedSkillItem{{Name: "cached-skill", Path: skillDir}}
-	populateSkillDescriptions(refreshedItems, home)
+	populateSkillDescriptions(refreshedItems, home, "runner-1")
 	if refreshedItems[0].Description != "Updated longer description" {
 		t.Fatalf("expected refreshed description, got %q", refreshedItems[0].Description)
 	}

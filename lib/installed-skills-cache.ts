@@ -18,51 +18,70 @@ export interface InstalledSkillsCache {
   runners: Record<string, CachedRunnerSkills>;
 }
 
-function cacheFilePath(): string {
-  return path.join(getConfigDir(), "cache", "installed-skills.json");
+function runnersDir(): string {
+  return path.join(getConfigDir(), "cache", "skills", "runners");
+}
+
+function cacheFilePath(runnerId: string): string {
+  if (
+    !runnerId ||
+    runnerId === "." ||
+    runnerId === ".." ||
+    /[\\/\0]/.test(runnerId)
+  ) {
+    throw new Error(`Invalid runner id: ${runnerId}`);
+  }
+  return path.join(runnersDir(), runnerId, "installed.json");
+}
+
+async function readRunnerEntry(
+  runnerId: string,
+): Promise<CachedRunnerSkills | null> {
+  try {
+    const raw = await fs.readFile(cacheFilePath(runnerId), "utf-8");
+    const parsed = JSON.parse(raw) as Partial<CachedRunnerSkills>;
+    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.skills)) {
+      return null;
+    }
+    return { ...(parsed as CachedRunnerSkills), runnerId };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+function buildCache(entries: CachedRunnerSkills[]): InstalledSkillsCache | null {
+  if (entries.length === 0) return null;
+  const runners: Record<string, CachedRunnerSkills> = {};
+  let updatedAt = 0;
+  for (const entry of entries) {
+    runners[entry.runnerId] = entry;
+    updatedAt = Math.max(updatedAt, entry.updatedAt || 0);
+  }
+  return { updatedAt, runners };
 }
 
 export async function readInstalledSkillsCache(): Promise<InstalledSkillsCache | null> {
-  const file = cacheFilePath();
+  let dirs: string[];
   try {
-    const raw = await fs.readFile(file, "utf-8");
-    const parsed = JSON.parse(raw) as Partial<InstalledSkillsCache>;
-    if (
-      !parsed ||
-      typeof parsed !== "object" ||
-      !parsed.runners ||
-      typeof parsed.runners !== "object"
-    ) {
-      return null;
-    }
-    return {
-      updatedAt: typeof parsed.updatedAt === "number" ? parsed.updatedAt : 0,
-      runners: parsed.runners,
-    };
+    const items = await fs.readdir(runnersDir(), { withFileTypes: true });
+    dirs = items.filter((item) => item.isDirectory()).map((item) => item.name);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return null;
-    }
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
+  const entries = (
+    await Promise.all(dirs.map((runnerId) => readRunnerEntry(runnerId)))
+  ).filter((entry): entry is CachedRunnerSkills => entry !== null);
+  return buildCache(entries);
 }
 
 export async function upsertInstalledSkillsCacheRunner(
   entry: CachedRunnerSkills,
 ): Promise<InstalledSkillsCache> {
-  const file = cacheFilePath();
-  return withFileLock(file, async () => {
-    const existing = await readInstalledSkillsCache();
-    const next: InstalledSkillsCache = {
-      updatedAt: Math.max(existing?.updatedAt ?? 0, entry.updatedAt),
-      runners: {
-        ...(existing?.runners ?? {}),
-        [entry.runnerId]: entry,
-      },
-    };
-    await writeJsonAtomic(file, next);
-    return next;
-  });
+  const file = cacheFilePath(entry.runnerId);
+  await withFileLock(file, () => writeJsonAtomic(file, entry));
+  return (await readInstalledSkillsCache()) ?? { updatedAt: entry.updatedAt, runners: {} };
 }
 
 export async function removeSkillsFromInstalledSkillsCache(
@@ -70,39 +89,28 @@ export async function removeSkillsFromInstalledSkillsCache(
   skillNames: string[],
   updatedAt: number,
 ): Promise<InstalledSkillsCache | null> {
-  if (runnerIds.length === 0 || skillNames.length === 0) {
-    return readInstalledSkillsCache();
+  if (runnerIds.length > 0 && skillNames.length > 0) {
+    const removed = new Set(
+      skillNames.map((name) => name.trim().toLowerCase()).filter(Boolean),
+    );
+    await Promise.all(
+      runnerIds.map(async (runnerId) => {
+        const file = cacheFilePath(runnerId);
+        await withFileLock(file, async () => {
+          const entry = await readRunnerEntry(runnerId);
+          if (!entry) return;
+          const filteredSkills = entry.skills.filter(
+            (skill) => !removed.has(skill.name.trim().toLowerCase()),
+          );
+          if (filteredSkills.length === entry.skills.length) return;
+          await writeJsonAtomic(file, {
+            ...entry,
+            skills: filteredSkills,
+            updatedAt,
+          });
+        });
+      }),
+    );
   }
-  const removed = new Set(
-    skillNames.map((name) => name.trim().toLowerCase()).filter(Boolean),
-  );
-  const file = cacheFilePath();
-  return withFileLock(file, async () => {
-    const existing = await readInstalledSkillsCache();
-    if (!existing) return null;
-    const nextRunners = { ...existing.runners };
-    let changed = false;
-    for (const runnerId of runnerIds) {
-      const entry = nextRunners[runnerId];
-      if (!entry) continue;
-      const filteredSkills = entry.skills.filter(
-        (skill) => !removed.has(skill.name.trim().toLowerCase()),
-      );
-      if (filteredSkills.length !== entry.skills.length) {
-        nextRunners[runnerId] = {
-          ...entry,
-          skills: filteredSkills,
-          updatedAt,
-        };
-        changed = true;
-      }
-    }
-    if (!changed) return existing;
-    const next: InstalledSkillsCache = {
-      updatedAt: Math.max(existing.updatedAt, updatedAt),
-      runners: nextRunners,
-    };
-    await writeJsonAtomic(file, next);
-    return next;
-  });
+  return readInstalledSkillsCache();
 }
