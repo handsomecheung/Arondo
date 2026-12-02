@@ -7,6 +7,7 @@ import {
 } from "@/lib/skill-install-jobs";
 import {
   SKILL_INSTALL_GROUPS,
+  parseRunnerIdsInput,
   skillInstallError,
   type SkillInstallInput,
   type SkillTarget,
@@ -35,14 +36,26 @@ export async function POST(request: NextRequest) {
       : "Invalid installation request.";
   if (error) return NextResponse.json({ error }, { status: 400 });
 
-  const runners = await runnerManager.getAllKnownRunners();
+  const parsedRunners = parseRunnerIdsInput(input);
+  if ("error" in parsedRunners) {
+    return NextResponse.json({ error: parsedRunners.error }, { status: 400 });
+  }
+  const { runnerIds } = parsedRunners;
+  delete (input as { runnerIds?: unknown }).runnerIds;
+
+  const allRunners = await runnerManager.getAllKnownRunners();
+  const runners = runnerIds
+    ? allRunners.filter((runner) => runnerIds.includes(runner.id))
+    : allRunners;
   const connectedRunners = runners.filter((runner) => runner.connected);
   if (connectedRunners.length === 0) {
     return NextResponse.json(
       {
         error:
           runners.length === 0
-            ? "No runners registered. Connect a runner to install skills."
+            ? runnerIds
+              ? "None of the selected runners were found."
+              : "No runners registered. Connect a runner to install skills."
             : "No connected runners are available.",
       },
       { status: 409 },

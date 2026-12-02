@@ -19,6 +19,7 @@ import {
   type SkillInstallJob,
 } from "@/lib/skills";
 import type { Runner } from "../../settings-data";
+import RunnerSelector, { useRunnerSelection } from "../RunnerSelector";
 
 export default function InstallSkillsPage() {
   const router = useRouter();
@@ -32,6 +33,7 @@ export default function InstallSkillsPage() {
   >([]);
   const [discovering, setDiscovering] = useState(false);
   const [loading, setLoading] = useState(true);
+  const runnerSelection = useRunnerSelection(runners, !loading);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -136,6 +138,7 @@ export default function InstallSkillsPage() {
   const readyRunners = runners.filter(
     (runner) =>
       runner.connected &&
+      runnerSelection.selected.has(runner.id) &&
       (!Array.isArray(runner.capabilities) ||
         runner.capabilities.includes("skills.install")),
   );
@@ -146,6 +149,7 @@ export default function InstallSkillsPage() {
       skill: skill.trim(),
       replace,
     };
+    const runnerIds = readyRunners.map((runner) => runner.id);
     const validation = skillInstallError(input);
     if (validation) {
       setError(validation);
@@ -158,7 +162,7 @@ export default function InstallSkillsPage() {
       const job = await settingsRequest<SkillInstallJob>(
         "/api/skills/install",
         "POST",
-        input,
+        { ...input, runnerIds },
       );
       setJobs((previous) => [job, ...previous]);
       setNotice(
@@ -270,6 +274,14 @@ export default function InstallSkillsPage() {
                 </div>
               </div>
             )}
+            <RunnerSelector
+              runners={runners}
+              selected={runnerSelection.selected}
+              onToggle={runnerSelection.toggle}
+              onSelectOnline={runnerSelection.selectOnline}
+              onClear={runnerSelection.clear}
+              disabled={submitting || running}
+            />
             <SettingsField label="Skill name">
               <input
                 value={skill}
@@ -284,15 +296,15 @@ export default function InstallSkillsPage() {
             </SettingsField>
             <p className={local.hint}>
               Installs globally to all agents (Codex / OpenCode / Pi, Claude
-              Code, Antigravity CLI) across all connected runners (
-              {readyRunners.length} ready). Offline runners are ignored. Each
+              Code, Antigravity CLI) across the selected runners (
+              {readyRunners.length} ready). Offline runners cannot be selected. Each
               runner needs Node.js 22.20+, npm, and npx, plus Git.
             </p>
             {!loading && readyRunners.length === 0 && (
               <p className={local.hint}>
                 {runners.length === 0
                   ? "No runners registered. Connect a runner to install skills."
-                  : "No connected runners with skill installation support are available."}
+                  : "No selected online runners with skill installation support. Select at least one runner."}
               </p>
             )}
             <label className={local.option}>

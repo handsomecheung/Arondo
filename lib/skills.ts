@@ -356,6 +356,22 @@ export function skillInstallError(
   }
 }
 
+export function parseRunnerIdsInput(
+  input: unknown,
+): { runnerIds: string[] | undefined } | { error: string } {
+  const raw = (input as { runnerIds?: unknown } | null)?.runnerIds;
+  if (raw === undefined) return { runnerIds: undefined };
+  if (
+    !Array.isArray(raw) ||
+    raw.length === 0 ||
+    raw.length > 500 ||
+    raw.some((id) => typeof id !== "string" || !id.trim())
+  ) {
+    return { error: "Select at least one runner." };
+  }
+  return { runnerIds: Array.from(new Set(raw.map((id: string) => id.trim()))) };
+}
+
 export function parseSkillUninstallInput(
   input: unknown,
 ): { skills: string[] } | { error: string } {

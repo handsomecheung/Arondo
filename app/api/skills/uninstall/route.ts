@@ -4,6 +4,7 @@ import { removeSkillsFromInstalledSkillsCache } from "@/lib/installed-skills-cac
 import { runnerManager } from "@/lib/runner-manager";
 import {
   parseSkillUninstallInput,
+  parseRunnerIdsInput,
   type SkillUninstallRunnerResult,
 } from "@/lib/skills";
 
@@ -24,15 +25,25 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
   const { skills } = parsed;
+  const parsedRunners = parseRunnerIdsInput(body);
+  if ("error" in parsedRunners) {
+    return NextResponse.json({ error: parsedRunners.error }, { status: 400 });
+  }
+  const { runnerIds } = parsedRunners;
 
-  const runners = await runnerManager.getAllKnownRunners();
+  const allRunners = await runnerManager.getAllKnownRunners();
+  const runners = runnerIds
+    ? allRunners.filter((runner) => runnerIds.includes(runner.id))
+    : allRunners;
   const connectedRunners = runners.filter((runner) => runner.connected);
   if (connectedRunners.length === 0) {
     return NextResponse.json(
       {
         error:
           runners.length === 0
-            ? "No runners registered. Connect a runner to uninstall skills."
+            ? runnerIds
+              ? "None of the selected runners were found."
+              : "No runners registered. Connect a runner to uninstall skills."
             : "No connected runners are available.",
       },
       { status: 409 },

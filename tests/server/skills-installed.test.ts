@@ -433,3 +433,70 @@ test("POST /api/skills/install targets all agents across all connected runners a
   ]);
   assert.equal(job.results.length, 3);
 });
+
+test("POST /api/skills/uninstall only targets selected runnerIds", async (t) => {
+  const POSTUninstall = await getUninstallRoute();
+  t.mock.method(runnerManager, "getAllKnownRunners", async () => [
+    { id: "r1", name: "Runner 1", connected: true, capabilities: ["skills.uninstall"] },
+    { id: "r2", name: "Runner 2", connected: true, capabilities: ["skills.uninstall"] },
+  ]);
+  const calls: string[] = [];
+  t.mock.method(runnerManager, "sendRequest", async (runnerId: string) => {
+    calls.push(runnerId);
+    return { output: "Removed" };
+  });
+  const post = (body: unknown) =>
+    POSTUninstall(
+      new NextRequest("http://localhost/api/skills/uninstall", {
+        method: "POST",
+        headers: { "x-arondo-token": "admin-token", "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+
+  const res = await post({ skills: ["skill-a"], runnerIds: ["r2"] });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.deepEqual(calls, ["r2"]);
+  assert.deepEqual(
+    data.results.map((r: { runnerId: string }) => r.runnerId),
+    ["r2"],
+  );
+
+  const empty = await post({ skills: ["skill-a"], runnerIds: [] });
+  assert.equal(empty.status, 400);
+});
+
+test("POST /api/skills/install only targets selected runnerIds", async (t) => {
+  const POSTInstall = await getInstallRoute();
+  t.mock.method(runnerManager, "getAllKnownRunners", async () => [
+    { id: "r1", name: "Runner 1", connected: true, capabilities: ["skills.install"] },
+    { id: "r2", name: "Runner 2", connected: true, capabilities: ["skills.install"] },
+  ]);
+  t.mock.method(runnerManager, "getRunner", (id: string) => ({
+    info: { id, name: id, connected: true },
+  }));
+  t.mock.method(runnerManager, "sendRequest", async () => ({
+    results: [{ agent: "codex", status: "success", output: "ok" }],
+  }));
+
+  const res = await POSTInstall(
+    new NextRequest("http://localhost/api/skills/install", {
+      method: "POST",
+      headers: { "x-arondo-token": "admin-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        source: "owner/repo",
+        skill: "my-skill",
+        replace: false,
+        runnerIds: ["r2"],
+      }),
+    }),
+  );
+  assert.equal(res.status, 202);
+  const job = await res.json();
+  assert.deepEqual(
+    job.targets.map((target: { runnerId: string }) => target.runnerId),
+    ["r2"],
+  );
+  assert.equal("runnerIds" in job, false);
+});

@@ -617,3 +617,36 @@
   color: var(--text-muted);
 }
 
+
+.runnerSelector {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.runnerSelectorHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.runnerSelectorHeader .hint {
+  margin-right: auto;
+}
+
+.runnerOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.runnerOption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+}

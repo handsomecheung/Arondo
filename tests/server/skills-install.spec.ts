@@ -318,7 +318,7 @@ test("mobile UI installs to all agents across all connected runners, retains par
   }
 });
 
-test("shows connected runner count without runner/agent selection and keeps form local on cancel", async ({
+test("shows selected runner count with online runners selected by default and keeps form local on cancel", async ({
   page,
 }) => {
   await page.addInitScript(() =>
@@ -390,7 +390,20 @@ test("shows connected runner count without runner/agent selection and keeps form
   await expect(
     page.getByText(/Installs globally to all agents.*2 ready/i),
   ).toBeVisible();
-  await expect(page.getByRole("checkbox")).toHaveCount(1);
+  // 4 runner checkboxes + the "Replace existing skill" checkbox.
+  await expect(page.getByRole("checkbox")).toHaveCount(5);
+  await expect(page.getByRole("checkbox", { name: "Recent runner" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Other runner" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: /Offline runner/ })).toBeDisabled();
+  await expect(page.getByRole("checkbox", { name: /Offline runner/ })).not.toBeChecked();
+  await page.getByRole("checkbox", { name: "Other runner" }).uncheck();
+  await expect(
+    page.getByText(/Installs globally to all agents.*1 ready/i),
+  ).toBeVisible();
+  await page.getByRole("checkbox", { name: "Other runner" }).check();
+  await expect(
+    page.getByText(/Installs globally to all agents.*2 ready/i),
+  ).toBeVisible();
   await expect(
     page
       .getByRole("region", { name: "Installation history" })
@@ -521,7 +534,7 @@ test("installed skills subpage loads from cache by default, refreshes all runner
   expect(liveQueries).toBe(0);
   await expect(page.getByRole("button", { name: /All runners/i })).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Refresh all", exact: true }).click();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(page.getByText("owner/alpha", { exact: true })).toBeVisible();
   await expect(page.getByText("owner/shared", { exact: true })).toBeVisible();
   // Verify toggle button icon and text fit cleanly on mobile (390px)
@@ -609,6 +622,7 @@ test("installed skills subpage loads from cache by default, refreshes all runner
 
   await expect.poll(() => uninstallPayload).toEqual({
     skills: ["alpha-only", "shared-skill"],
+    runnerIds: ["runner-a", "runner-b"],
   });
   await expect(page.getByText("alpha-only", { exact: true })).toHaveCount(0);
   await expect(page.getByText("shared-skill", { exact: true })).toHaveCount(0);

@@ -14,6 +14,7 @@ import {
   type SkillUninstallRunnerResult,
 } from "@/lib/skills";
 import type { Runner } from "../settings-data";
+import RunnerSelector, { useRunnerSelection } from "./RunnerSelector";
 
 interface RunnerSkillsEntry {
   runnerId: string;
@@ -41,6 +42,10 @@ export default function InstalledSkills() {
   const [runnerEntries, setRunnerEntries] = useState<
     Record<string, RunnerSkillsEntry>
   >({});
+  const [runners, setRunners] = useState<Runner[]>([]);
+  const [runnersLoaded, setRunnersLoaded] = useState(false);
+  const runnerSelection = useRunnerSelection(runners, runnersLoaded);
+  const selectedRunnerIds = runnerSelection.selected;
   const [loadingCache, setLoadingCache] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [uninstalling, setUninstalling] = useState(false);
@@ -92,6 +97,23 @@ export default function InstalledSkills() {
     void loadCache();
   }, [loadCache]);
 
+  useEffect(() => {
+    let disposed = false;
+    settingsRequest<Runner[]>("/api/runners")
+      .then((value) => {
+        if (!disposed) setRunners(value);
+      })
+      .catch((err) => {
+        if (!disposed) setError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (!disposed) setRunnersLoaded(true);
+      });
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
   const querySingleRunner = useCallback(
     async (runner: Runner, generation: number): Promise<void> => {
       try {
@@ -140,11 +162,13 @@ export default function InstalledSkills() {
     setRefreshErrors([]);
     setUninstallErrors([]);
     try {
-      const runners = await settingsRequest<Runner[]>("/api/runners");
+      const latestRunners = await settingsRequest<Runner[]>("/api/runners");
       if (generation !== generationRef.current) return;
+      setRunners(latestRunners);
 
-      const targets = runners.filter(
+      const targets = latestRunners.filter(
         (runner) =>
+          selectedRunnerIds.has(runner.id) &&
           runner.connected &&
           (!Array.isArray(runner.capabilities) ||
             runner.capabilities.includes("skills.list")),
@@ -152,9 +176,9 @@ export default function InstalledSkills() {
 
       if (!targets.length) {
         setError(
-          runners.length === 0
+          latestRunners.length === 0
             ? "No runners registered. Connect a runner to inspect installed skills."
-            : "No connected runners with skill listing support are available.",
+            : "No selected online runners with skill listing support. Select at least one runner.",
         );
         return;
       }
@@ -170,16 +194,26 @@ export default function InstalledSkills() {
         setRefreshing(false);
       }
     }
-  }, [querySingleRunner]);
+  }, [querySingleRunner, selectedRunnerIds]);
+
+  const selectedOnlineRunnerIds = useMemo(
+    () =>
+      runners
+        .filter((runner) => runner.connected && selectedRunnerIds.has(runner.id))
+        .map((runner) => runner.id),
+    [runners, selectedRunnerIds],
+  );
 
   const entryList = useMemo(
     () =>
-      Object.values(runnerEntries).sort((a, b) =>
+      Object.values(runnerEntries)
+        .filter((entry) => selectedRunnerIds.has(entry.runnerId))
+        .sort((a, b) =>
         a.runnerName.localeCompare(b.runnerName, undefined, {
           sensitivity: "base",
         }),
       ),
-    [runnerEntries],
+    [runnerEntries, selectedRunnerIds],
   );
 
   const mergedSkills = useMemo(
@@ -271,7 +305,10 @@ export default function InstalledSkills() {
         skills: string[];
         updatedAt: number;
         results: SkillUninstallRunnerResult[];
-      }>("/api/skills/uninstall", "POST", { skills: skillsToUninstall });
+      }>("/api/skills/uninstall", "POST", {
+        skills: skillsToUninstall,
+        runnerIds: selectedOnlineRunnerIds,
+      });
 
       const removedLower = new Set(
         skillsToUninstall.map((name) => name.trim().toLowerCase()),
@@ -321,7 +358,7 @@ export default function InstalledSkills() {
 
       if (succeededIds.size > 0 && failedResults.length === 0) {
         setUninstallNotice(
-          `Uninstalled ${skillsToUninstall.length} skill${skillsToUninstall.length === 1 ? "" : "s"} from all agents across ${succeededIds.size} runner${succeededIds.size === 1 ? "" : "s"}.`,
+          `Uninstalled ${skillsToUninstall.length} skill${skillsToUninstall.length === 1 ? "" : "s"} from all agents across ${succeededIds.size} selected runner${succeededIds.size === 1 ? "" : "s"}.`,
         );
       } else if (succeededIds.size > 0) {
         setUninstallNotice(
@@ -343,7 +380,7 @@ export default function InstalledSkills() {
         : `${selectedList.slice(0, 3).join(", ")} and ${selectedList.length - 3} more`;
     setConfirmDialog({
       title: selectedList.length === 1 ? "Uninstall Skill" : "Uninstall Skills",
-      message: `Uninstall ${selectedList.length} skill${selectedList.length === 1 ? "" : "s"} (${preview}) from all agents across all runners?`,
+      message: `Uninstall ${selectedList.length} skill${selectedList.length === 1 ? "" : "s"} (${preview}) from all agents across ${selectedOnlineRunnerIds.length} selected runner${selectedOnlineRunnerIds.length === 1 ? "" : "s"}?`,
       confirmLabel: "Uninstall",
       danger: true,
       onConfirm: () => {
@@ -363,7 +400,7 @@ export default function InstalledSkills() {
           <p className={local.hint}>
             {lastUpdatedAt
               ? `Cached from ${entryList.length} runner${entryList.length === 1 ? "" : "s"} · Last refreshed ${new Date(lastUpdatedAt).toLocaleString()}`
-              : "Loaded from cache. Click Refresh all to query connected runners via npx skills list -g."}
+              : "Loaded from cache. Click Refresh to query the selected runners via npx skills list -g."}
           </p>
         </div>
         <div className={local.headerActions}>
@@ -375,6 +412,7 @@ export default function InstalledSkills() {
               loadingCache ||
               refreshing ||
               uninstalling ||
+              selectedOnlineRunnerIds.length === 0 ||
               selectedList.length === 0
             }
           >
@@ -387,12 +425,26 @@ export default function InstalledSkills() {
           <button
             type="button"
             onClick={() => void refreshAll()}
-            disabled={loadingCache || refreshing || uninstalling}
+            disabled={
+              loadingCache ||
+              refreshing ||
+              uninstalling ||
+              selectedOnlineRunnerIds.length === 0
+            }
           >
-            {refreshing ? "Refreshing…" : "Refresh all"}
+            {refreshing ? "Refreshing…" : "Refresh"}
           </button>
         </div>
       </div>
+
+      <RunnerSelector
+        runners={runners}
+        selected={selectedRunnerIds}
+        onToggle={runnerSelection.toggle}
+        onSelectOnline={runnerSelection.selectOnline}
+        onClear={runnerSelection.clear}
+        disabled={refreshing || uninstalling}
+      />
 
       {uninstallNotice && <p role="status">{uninstallNotice}</p>}
 
@@ -439,14 +491,14 @@ export default function InstalledSkills() {
 
       {!loadingCache && refreshing && entryList.length === 0 && (
         <p role="status">
-          Executing <code>npx skills list -g</code> across connected runners…
+          Executing <code>npx skills list -g</code> across the selected runners…
         </p>
       )}
 
       {!loadingCache && !refreshing && entryList.length === 0 && !error && (
         <p className={local.hint}>
-          No cached global skills yet. Click <strong>Refresh all</strong> to
-          scan connected runners.
+          No cached global skills yet. Click <strong>Refresh</strong> to
+          scan the selected runners.
         </p>
       )}
 
