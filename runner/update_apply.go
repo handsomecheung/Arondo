@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -47,7 +46,7 @@ func (p *preparedUpdate) apply(args, env []string, execProcess func(string, []st
 	if err := os.Rename(p.path, p.executable); err != nil {
 		return fmt.Errorf("replace runner: %w", err)
 	}
-	log.Printf("[updater] switching to runner %s; backup saved at %s", p.version, previous)
+	logInfof("[updater] switching to runner %s; backup saved at %s", p.version, previous)
 	if err := execProcess(p.executable, args, env); err != nil {
 		if restoreErr := os.Rename(previous, p.executable); restoreErr != nil {
 			return fmt.Errorf("exec failed: %v; restoring old binary failed: %w (backup: %s)", err, restoreErr, previous)

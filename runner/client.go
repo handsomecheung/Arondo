@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -59,11 +58,11 @@ func (c *Client) Run() {
 	for {
 		err := c.connect()
 		if err != nil {
-			log.Printf("connection failed: %v", err)
+			logInfof("connection failed: %v", err)
 		} else {
 			delay = time.Second
 			c.readLoop()
-			log.Println("connection closed")
+			logInfoln("connection closed")
 		}
 
 		select {
@@ -72,7 +71,7 @@ func (c *Client) Run() {
 		default:
 		}
 
-		log.Printf("reconnecting in %v...", delay)
+		logInfof("reconnecting in %v...", delay)
 		time.Sleep(delay)
 		delay = delay * 2
 		if delay > maxDelay {
@@ -92,7 +91,7 @@ func (c *Client) Stop() {
 }
 
 func (c *Client) connect() error {
-	log.Printf("connecting to %s", c.serverURL)
+	logInfof("connecting to %s", c.serverURL)
 
 	// Sent as a header rather than a URL query param so the token doesn't
 	// end up in server/proxy access logs.
@@ -106,7 +105,7 @@ func (c *Client) connect() error {
 		return fmt.Errorf("dial: %w", err)
 	}
 	c.conn = conn
-	log.Println("connected")
+	logInfoln("connected")
 
 	// A connection can go silently dead (e.g. after the host sleeps/wakes or
 	// switches networks) without the TCP stack ever surfacing an error, which
@@ -134,7 +133,7 @@ func (c *Client) connect() error {
 	}
 
 	if err := c.sendTaskStatus(); err != nil {
-		log.Printf("warning: failed to send task status: %v", err)
+		logInfof("warning: failed to send task status: %v", err)
 	}
 
 	go c.heartbeatLoop()
@@ -274,16 +273,16 @@ func (c *Client) readLoop() {
 		_, data, err := c.conn.ReadMessage()
 		if err != nil {
 			if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
-				log.Printf("read error: connection timed out waiting for server ping (%v)", err)
+				logInfof("read error: connection timed out waiting for server ping (%v)", err)
 			} else if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseNormalClosure) {
-				log.Printf("read error: %v", err)
+				logInfof("read error: %v", err)
 			}
 			return
 		}
 
 		var msg Message
 		if err := json.Unmarshal(data, &msg); err != nil {
-			log.Printf("invalid message: %v", err)
+			logInfof("invalid message: %v", err)
 			continue
 		}
 

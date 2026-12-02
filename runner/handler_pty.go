@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/base64"
-	"log"
 )
 
 type ptyInputRequest struct {
@@ -19,7 +18,7 @@ type ptyResizeRequest struct {
 func (h *Handler) handlePtyInput(msg *Message) {
 	req, err := parsePayload[ptyInputRequest](msg)
 	if err != nil {
-		log.Printf("pty.input: invalid payload: %v", err)
+		logInfof("pty.input: invalid payload: %v", err)
 		h.sendError(msg.ID, "INTERNAL", "invalid payload: "+err.Error())
 		return
 	}
@@ -27,7 +26,7 @@ func (h *Handler) handlePtyInput(msg *Message) {
 	data := []byte(req.Data)
 
 	if err := h.taskManager.WritePTY(req.TaskID, data); err != nil {
-		log.Printf("pty.input: WritePTY error for task %s: %v", req.TaskID, err)
+		logInfof("pty.input: WritePTY error for task %s: %v", req.TaskID, err)
 		h.sendError(msg.ID, "NOT_FOUND", err.Error())
 		return
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -64,7 +63,7 @@ func (u *runnerUpdater) schedule(update runnerUpdate) {
 			prepared, err = prepareRunnerUpdate(u.ctx, update, executable, os.Args, os.Environ())
 		}
 		if err != nil {
-			log.Printf("[updater] update to %s failed; keeping current runner: %v", update.Version, err)
+			logInfof("[updater] update to %s failed; keeping current runner: %v", update.Version, err)
 			u.finish()
 			return
 		}
@@ -96,7 +95,7 @@ func (u *runnerUpdater) close() {
 }
 
 func prepareRunnerUpdate(ctx context.Context, update runnerUpdate, executable string, args, env []string) (_ *preparedUpdate, err error) {
-	log.Printf("[updater] downloading runner %s from %s", update.Version, update.DownloadURL)
+	logInfof("[updater] downloading runner %s from %s", update.Version, update.DownloadURL)
 	file, err := os.CreateTemp(filepath.Dir(executable), ".arondo-runner-update-*")
 	if err != nil {
 		return nil, fmt.Errorf("create update file: %w", err)
@@ -148,7 +147,7 @@ func prepareRunnerUpdate(ctx context.Context, update runnerUpdate, executable st
 	if err = check.Run(); err != nil {
 		return nil, fmt.Errorf("new runner connection check failed: %w", err)
 	}
-	log.Printf("[updater] runner %s passed preflight; waiting for all tasks to finish", update.Version)
+	logInfof("[updater] runner %s passed preflight; waiting for all tasks to finish", update.Version)
 	return prepared, nil
 }
 

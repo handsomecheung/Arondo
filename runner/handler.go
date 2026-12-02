@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"log"
 	"time"
 )
 
@@ -28,7 +27,7 @@ func (h *Handler) HandleMessage(msg *Message) {
 	case TypeEvent:
 		h.handleEvent(msg)
 	default:
-		log.Printf("ignoring message type: %s", msg.Type)
+		logInfof("ignoring message type: %s", msg.Type)
 	}
 }
 
@@ -109,7 +108,7 @@ func (h *Handler) handleRunnerShutdown(msg *Message) {
 	if payload.Reason == "" {
 		payload.Reason = "Shutdown requested by server."
 	}
-	log.Printf("shutdown requested: %s", payload.Reason)
+	logInfof("shutdown requested: %s", payload.Reason)
 	h.updater.cancel()
 	h.sendResponse(msg.ID, OkResponse{OK: true})
 	go func() {
@@ -124,7 +123,7 @@ func (h *Handler) handleEvent(msg *Message) {
 		pong, _ := NewEvent("pong", map[string]any{})
 		h.client.Send(pong)
 	case "connected":
-		log.Println("server acknowledged connection")
+		logInfoln("server acknowledged connection")
 		// Extract queryAgents from the payload and report which ones are
 		// available on this runner's PATH.
 		var connPayload struct {
@@ -135,56 +134,56 @@ func (h *Handler) handleEvent(msg *Message) {
 			h.client.SetLlmAvailable(connPayload.LlmAvailable)
 			if len(connPayload.QueryAgents) > 0 {
 				if err := h.client.sendAgentStatus(connPayload.QueryAgents); err != nil {
-					log.Printf("warning: failed to send agent.status: %v", err)
+					logInfof("warning: failed to send agent.status: %v", err)
 				}
 			}
 		}
 	default:
-		log.Printf("ignoring event: %s", msg.Method)
+		logInfof("ignoring event: %s", msg.Method)
 	}
 }
 
 func (h *Handler) sendResponse(reqID string, payload any) {
 	msg, err := NewResponse(reqID, payload)
 	if err != nil {
-		log.Printf("failed to marshal response: %v", err)
+		logInfof("failed to marshal response: %v", err)
 		return
 	}
 	if err := h.client.Send(msg); err != nil {
-		log.Printf("failed to send response: %v", err)
+		logInfof("failed to send response: %v", err)
 	}
 }
 
 func (h *Handler) sendError(reqID, code, message string) {
 	msg, err := NewErrorResponse(reqID, code, message)
 	if err != nil {
-		log.Printf("failed to marshal error response: %v", err)
+		logInfof("failed to marshal error response: %v", err)
 		return
 	}
 	if err := h.client.Send(msg); err != nil {
-		log.Printf("failed to send error response: %v", err)
+		logInfof("failed to send error response: %v", err)
 	}
 }
 
 func (h *Handler) sendStream(method string, payload any) {
 	msg, err := NewStream(method, payload)
 	if err != nil {
-		log.Printf("failed to marshal stream: %v", err)
+		logInfof("failed to marshal stream: %v", err)
 		return
 	}
 	if err := h.client.Send(msg); err != nil {
-		log.Printf("failed to send stream: %v", err)
+		logInfof("failed to send stream: %v", err)
 	}
 }
 
 func (h *Handler) sendEvent(method string, payload any) {
 	msg, err := NewEvent(method, payload)
 	if err != nil {
-		log.Printf("failed to marshal event: %v", err)
+		logInfof("failed to marshal event: %v", err)
 		return
 	}
 	if err := h.client.Send(msg); err != nil {
-		log.Printf("failed to send event: %v", err)
+		logInfof("failed to send event: %v", err)
 	}
 }
 

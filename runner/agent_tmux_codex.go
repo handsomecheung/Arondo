@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,11 +16,11 @@ func fetchCodexQuota(client *Client, method string) {
 
 	cwd, err := os.Getwd()
 	if err != nil {
-		log.Printf("[quota/codex] failed to get cwd: %v", err)
+		logDebugf("[quota/codex] failed to get cwd: %v", err)
 		return
 	}
 	if err := run("tmux", "new-session", "-d", "-s", session, "-c", cwd, "-x", "220", "-y", "50", "codex"); err != nil {
-		log.Printf("[quota/codex] failed to start tmux session: %v", err)
+		logDebugf("[quota/codex] failed to start tmux session: %v", err)
 		return
 	}
 	defer run("tmux", "kill-session", "-t", session) //nolint
@@ -29,7 +28,7 @@ func fetchCodexQuota(client *Client, method string) {
 	time.Sleep(10 * time.Second)
 
 	if method == "LLM" {
-		log.Printf("[quota/codex] method is LLM; using interactive LLM loop directly from initial screen")
+		logDebugf("[quota/codex] method is LLM; using interactive LLM loop directly from initial screen")
 		interactiveLlmQuotaLoop(client, "codex", session)
 		return
 	}
@@ -42,12 +41,12 @@ func fetchCodexQuota(client *Client, method string) {
 	// before the popup settles and gets swallowed instead of submitting. A
 	// short pause between typing and Enter is required — verified interactively.
 	if err := run("tmux", "send-keys", "-t", session, "/status"); err != nil {
-		log.Printf("[quota/codex] failed to send /status: %v", err)
+		logDebugf("[quota/codex] failed to send /status: %v", err)
 		return
 	}
 	time.Sleep(1 * time.Second)
 	if err := run("tmux", "send-keys", "-t", session, "Enter"); err != nil {
-		log.Printf("[quota/codex] failed to submit /status: %v", err)
+		logDebugf("[quota/codex] failed to submit /status: %v", err)
 		return
 	}
 
@@ -55,29 +54,29 @@ func fetchCodexQuota(client *Client, method string) {
 		return strings.Contains(text, "Account:") && (strings.Contains(text, "Weekly limit") || strings.Contains(text, "5h limit") || strings.Contains(text, "limit:"))
 	})
 	if err != nil {
-		log.Printf("[quota/codex] timed out waiting for status output: %v", err)
+		logDebugf("[quota/codex] timed out waiting for status output: %v", err)
 	}
 
 	if path, werr := writeTmp("codex-status", output); werr != nil {
-		log.Printf("[quota/codex] failed to write status output: %v", werr)
+		logDebugf("[quota/codex] failed to write status output: %v", werr)
 	} else {
-		log.Printf("[quota/codex] status output saved to: %s", path)
+		logDebugf("[quota/codex] status output saved to: %s", path)
 	}
 
 	q := parseCodexQuota(output)
 	if q == nil || q.Account == "" || q.Plan == "" {
-		log.Printf("[quota/codex] default status parsing failed; checking LLM fallback")
+		logDebugf("[quota/codex] default status parsing failed; checking LLM fallback")
 		interactiveLlmQuotaLoop(client, "codex", session)
 		return
 	}
 	sendQuotaUpdate(client, "codex", q)
-	log.Printf("[quota/codex] account       : %s", q.Account)
-	log.Printf("[quota/codex] plan          : %s", q.Plan)
-	log.Printf("[quota/codex] default model : %s", q.DefaultModel)
-	log.Printf("[quota/codex] 5h remain     : %s", fmtF(q.FiveHourRemain))
-	log.Printf("[quota/codex] 5h resets     : %s", fmtI(q.FiveHourResetAt))
-	log.Printf("[quota/codex] week remain   : %s", fmtF(q.WeeklyRemain))
-	log.Printf("[quota/codex] week resets   : %s", fmtI(q.WeeklyResetAt))
+	logDebugf("[quota/codex] account       : %s", q.Account)
+	logDebugf("[quota/codex] plan          : %s", q.Plan)
+	logDebugf("[quota/codex] default model : %s", q.DefaultModel)
+	logDebugf("[quota/codex] 5h remain     : %s", fmtF(q.FiveHourRemain))
+	logDebugf("[quota/codex] 5h resets     : %s", fmtI(q.FiveHourResetAt))
+	logDebugf("[quota/codex] week remain   : %s", fmtF(q.WeeklyRemain))
+	logDebugf("[quota/codex] week resets   : %s", fmtI(q.WeeklyResetAt))
 }
 
 // CodexQuota holds parsed account and quota data from /status.

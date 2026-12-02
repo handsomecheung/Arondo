@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"os/exec"
 	"regexp"
@@ -25,12 +24,12 @@ func interactiveLlmQuotaLoop(client *Client, agent, session string) bool {
 	if !client.IsLlmAvailable() {
 		return false
 	}
-	log.Printf("[quota/%s] fallback to interactive LLM loop", agent)
+	logDebugf("[quota/%s] fallback to interactive LLM loop", agent)
 
 	for step := 1; step <= 5; step++ {
 		text, err := captureTmuxPane(session)
 		if err != nil {
-			log.Printf("[quota/%s] interactive step %d: failed to capture pane: %v", agent, step, err)
+			logDebugf("[quota/%s] interactive step %d: failed to capture pane: %v", agent, step, err)
 			return false
 		}
 		cleanText := stripAnsi(text)
@@ -42,13 +41,13 @@ func interactiveLlmQuotaLoop(client *Client, agent, session string) bool {
 		}
 		reqMsg, err := NewRequest("quota.interactiveStep", reqPayload)
 		if err != nil {
-			log.Printf("[quota/%s] interactive step %d: build request error: %v", agent, step, err)
+			logDebugf("[quota/%s] interactive step %d: build request error: %v", agent, step, err)
 			return false
 		}
 
 		resMsg, err := client.SendRequest(reqMsg, 30*time.Second)
 		if err != nil {
-			log.Printf("[quota/%s] interactive step %d: LLM request error: %v", agent, step, err)
+			logDebugf("[quota/%s] interactive step %d: LLM request error: %v", agent, step, err)
 			return false
 		}
 
@@ -58,20 +57,20 @@ func interactiveLlmQuotaLoop(client *Client, agent, session string) bool {
 			Error    *ErrorPayload             `json:"error,omitempty"`
 		}
 		if err := json.Unmarshal(resMsg.Payload, &resp); err != nil || !resp.OK || resp.Decision == nil {
-			log.Printf("[quota/%s] interactive step %d: invalid LLM response: %v", agent, step, err)
+			logDebugf("[quota/%s] interactive step %d: invalid LLM response: %v", agent, step, err)
 			return false
 		}
 
 		decision := resp.Decision
-		log.Printf("[quota/%s] interactive step %d: status=%s, reason=%s", agent, step, decision.Status, decision.Reason)
+		logDebugf("[quota/%s] interactive step %d: status=%s, reason=%s", agent, step, decision.Status, decision.Reason)
 
 		if decision.Status == "quota_extracted" {
-			log.Printf("[quota/%s] quota successfully extracted by LLM", agent)
+			logDebugf("[quota/%s] quota successfully extracted by LLM", agent)
 			return true
 		}
 
 		if decision.Status == "failed" {
-			log.Printf("[quota/%s] LLM indicated failure: %s", agent, decision.Reason)
+			logDebugf("[quota/%s] LLM indicated failure: %s", agent, decision.Reason)
 			return false
 		}
 
@@ -82,14 +81,14 @@ func interactiveLlmQuotaLoop(client *Client, agent, session string) bool {
 				keys = strings.TrimSuffix(keys, "\n")
 				if keys != "" {
 					if err := run("tmux", "send-keys", "-t", session, keys); err != nil {
-						log.Printf("[quota/%s] send-keys error: %v", agent, err)
+						logDebugf("[quota/%s] send-keys error: %v", agent, err)
 						return false
 					}
 					time.Sleep(500 * time.Millisecond)
 				}
 				if hasEnter {
 					if err := run("tmux", "send-keys", "-t", session, "Enter"); err != nil {
-						log.Printf("[quota/%s] send-keys Enter error: %v", agent, err)
+						logDebugf("[quota/%s] send-keys Enter error: %v", agent, err)
 						return false
 					}
 				}
@@ -129,7 +128,7 @@ func (h *Handler) handleInfoFetch(msg *Message) {
 	case "codex":
 		go fetchCodexQuota(h.client, method)
 	default:
-		log.Printf("[quota.fetch] unknown agent: %s", payload.Agent)
+		logDebugf("[quota.fetch] unknown agent: %s", payload.Agent)
 	}
 }
 
@@ -177,18 +176,18 @@ func sendQuotaUpdate(client *Client, agent string, quota any) {
 		"quota": quota,
 	})
 	if err != nil {
-		log.Printf("[quota/%s] failed to build event: %v", agent, err)
+		logDebugf("[quota/%s] failed to build event: %v", agent, err)
 		return
 	}
 	deadline := time.Now().Add(60 * time.Second)
 	for time.Now().Before(deadline) {
 		if err := client.Send(msg); err == nil {
-			log.Printf("[quota/%s] quota.update sent", agent)
+			logDebugf("[quota/%s] quota.update sent", agent)
 			return
 		}
 		time.Sleep(2 * time.Second)
 	}
-	log.Printf("[quota/%s] failed to send quota.update: client not connected", agent)
+	logDebugf("[quota/%s] failed to send quota.update: client not connected", agent)
 }
 
 func writeTmp(label, content string) (string, error) {

@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"regexp"
 	"strings"
@@ -15,12 +14,12 @@ func fetchAgyQuota(client *Client, method string) {
 
 	cwd, err := os.Getwd()
 	if err != nil {
-		log.Printf("[quota/agy] failed to get cwd: %v", err)
+		logDebugf("[quota/agy] failed to get cwd: %v", err)
 		return
 	}
 	agyCmd := fmt.Sprintf("agy --add-dir %q", cwd)
 	if err := run("tmux", "new-session", "-d", "-s", session, "-x", "220", "-y", "100", agyCmd); err != nil {
-		log.Printf("[quota/agy] failed to start tmux session: %v", err)
+		logDebugf("[quota/agy] failed to start tmux session: %v", err)
 		return
 	}
 	defer run("tmux", "kill-session", "-t", session) //nolint
@@ -28,20 +27,20 @@ func fetchAgyQuota(client *Client, method string) {
 	time.Sleep(10 * time.Second)
 
 	if method == "LLM" {
-		log.Printf("[quota/agy] method is LLM; using interactive LLM loop directly from initial screen")
+		logDebugf("[quota/agy] method is LLM; using interactive LLM loop directly from initial screen")
 		interactiveLlmQuotaLoop(client, "agy", session)
 		return
 	}
 
 	initialPane, err := captureTmuxPane(session)
 	if err != nil {
-		log.Printf("[quota/agy] failed to capture initial pane: %v", err)
+		logDebugf("[quota/agy] failed to capture initial pane: %v", err)
 	}
 
 	_ = run("tmux", "resize-window", "-t", session, "-x", "220", "-y", "100")
 
 	if err := run("tmux", "send-keys", "-t", session, "/usage", "Enter"); err != nil {
-		log.Printf("[quota/agy] failed to send /usage: %v", err)
+		logDebugf("[quota/agy] failed to send /usage: %v", err)
 		return
 	}
 
@@ -49,32 +48,32 @@ func fetchAgyQuota(client *Client, method string) {
 		return strings.Contains(text, "Usage") || strings.Contains(text, "Quota") || strings.Contains(text, "quota")
 	})
 	if err != nil {
-		log.Printf("[quota/agy] timed out waiting for quota output: %v", err)
+		logDebugf("[quota/agy] timed out waiting for quota output: %v", err)
 	}
 
 	if path, werr := writeTmp("agy-usage", output); werr != nil {
-		log.Printf("[quota/agy] failed to write usage output: %v", werr)
+		logDebugf("[quota/agy] failed to write usage output: %v", werr)
 	} else {
-		log.Printf("[quota/agy] usage output saved to: %s", path)
+		logDebugf("[quota/agy] usage output saved to: %s", path)
 	}
 
 	if q := parseAgyQuota(output, initialPane); q != nil {
 		sendQuotaUpdate(client, "agy", q)
-		log.Printf("[quota/agy] account       : %s", q.Account)
-		log.Printf("[quota/agy] plan          : %s", q.Plan)
-		log.Printf("[quota/agy] default model : %s", q.DefaultModel)
-		log.Printf("[quota/agy] gemini weekly  remaining : %s", fmtF(q.GeminiWeeklyRemain))
-		log.Printf("[quota/agy] gemini weekly  refreshes : %s", fmtI(q.GeminiWeeklyResetsAt))
-		log.Printf("[quota/agy] gemini hour    remaining : %s", fmtF(q.GeminiHourRemain))
-		log.Printf("[quota/agy] gemini hour    refreshes : %s", fmtI(q.GeminiHourResetsAt))
-		log.Printf("[quota/agy] other  weekly  remaining : %s", fmtF(q.OtherWeeklyRemain))
-		log.Printf("[quota/agy] other  weekly  refreshes : %s", fmtI(q.OtherWeeklyResetsAt))
-		log.Printf("[quota/agy] other  hour    remaining : %s", fmtF(q.OtherHourRemain))
-		log.Printf("[quota/agy] other  hour    refreshes : %s", fmtI(q.OtherHourResetsAt))
+		logDebugf("[quota/agy] account       : %s", q.Account)
+		logDebugf("[quota/agy] plan          : %s", q.Plan)
+		logDebugf("[quota/agy] default model : %s", q.DefaultModel)
+		logDebugf("[quota/agy] gemini weekly  remaining : %s", fmtF(q.GeminiWeeklyRemain))
+		logDebugf("[quota/agy] gemini weekly  refreshes : %s", fmtI(q.GeminiWeeklyResetsAt))
+		logDebugf("[quota/agy] gemini hour    remaining : %s", fmtF(q.GeminiHourRemain))
+		logDebugf("[quota/agy] gemini hour    refreshes : %s", fmtI(q.GeminiHourResetsAt))
+		logDebugf("[quota/agy] other  weekly  remaining : %s", fmtF(q.OtherWeeklyRemain))
+		logDebugf("[quota/agy] other  weekly  refreshes : %s", fmtI(q.OtherWeeklyResetsAt))
+		logDebugf("[quota/agy] other  hour    remaining : %s", fmtF(q.OtherHourRemain))
+		logDebugf("[quota/agy] other  hour    refreshes : %s", fmtI(q.OtherHourResetsAt))
 		return
 	}
 
-	log.Printf("[quota/agy] default quota parsing failed; checking LLM fallback")
+	logDebugf("[quota/agy] default quota parsing failed; checking LLM fallback")
 	interactiveLlmQuotaLoop(client, "agy", session)
 }
 

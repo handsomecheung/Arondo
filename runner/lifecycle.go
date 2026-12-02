@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"log"
 	"os"
 	"syscall"
 	"time"
@@ -27,11 +26,11 @@ func runRunner(client *Client, sigCh <-chan os.Signal) {
 	for {
 		select {
 		case sig := <-sigCh:
-			log.Printf("received signal %v, shutting down", sig)
+			logInfof("received signal %v, shutting down", sig)
 			client.Stop()
 			return
 		case <-runDone:
-			log.Println("runner stopped")
+			logInfoln("runner stopped")
 			return
 		case pending = <-updater.ready:
 		case <-ticker.C:
@@ -48,7 +47,7 @@ func runRunner(client *Client, sigCh <-chan os.Signal) {
 			pending = nil
 			updater.finish()
 			if err != nil {
-				log.Printf("[updater] could not apply update; current runner continues: %v", err)
+				logInfof("[updater] could not apply update; current runner continues: %v", err)
 			}
 		}
 	}

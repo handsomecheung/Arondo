@@ -51,6 +51,7 @@ All execution goes through a Runner — there is no local fallback on the server
 server.ts               # Custom HTTP server wrapping Next.js with WebSocket upgrade at /ws and /runner
 runner/                  # Go runner binary
   main.go               # Entry point: CLI flags, connection-check mode, signal handling
+  logger.go             # Level-filtered stdout logger (info/debug) with date+time prefix
   client.go             # WebSocket client: connect, reconnect (exponential backoff), heartbeat, graceful remote shutdown
   check_connection.go   # --check-connection: authenticated WebSocket Ping/Pong without registration, 10-second timeout
   protocol.go           # Message envelope struct (id, type, method, payload), constructors
@@ -595,7 +596,7 @@ The application enforces token-based authentication on all API routes and WebSoc
   - `decide`: Executes fast server-side categorical decisions via TypeSafe AI System One (`jev-latest`, `TYPESAFE_API_KEY`) without a runner. Expects JSON via argument or stdin with `questions` (`choice`, `score`, `noul`) and optional `state`/`model`. Runs as `--automation --once`; `--output json` includes `decisionAnswers`.
   - `skills/arondo-cli`: Bundled agent skill for delegating tasks and running decisions via Arondo CLI, installable to agents via `npx skills`.
 - **Runner CLI & Auto-Update Mechanics**:
-  - Flags: `--server`, `--token` (or `ARONDO_RUNNER_TOKEN`), `--check-connection` (10s authenticated Ping/Pong check without registration or token binding), `--version`, `--auto-update` (default `false`).
+  - Flags: `--server`, `--token` (or `ARONDO_RUNNER_TOKEN`), `--check-connection` (10s authenticated Ping/Pong check without registration or token binding), `--version`, `--auto-update` (default `false`), `--log-level` (or `ARONDO_LOG_LEVEL`, `info` or `debug`, default `info`).
   - `setitngs.runnerDownloadUrl` in `arondo.json` (configured in **Admin Settings → Runner Updates**) defaults to `https://github.com/handsomecheung/Arondo/releases/download/v${version}/arondo-runner-${os}-${arch}` (`darwin` mapped to `macos`).
   - When `--auto-update=true` and the server sends `runner.update`, the runner downloads the binary (5m timeout, without forwarding its token), verifies `--version` (5s timeout) and `--check-connection` (15s timeout), waits for all active tasks/PTYs/callbacks to finish, freezes new task admission, backs up to `<executable>.previous` under `<executable>.update.lock`, and calls `execve` preserving PID, args, env, and stdio. Restores backup if `execve` fails. Rate-limited to one attempt per minute for the same version.
   - `runner/build.sh` embeds `package.json` version via `-ldflags "-X main.Version=<version>"`. Tagged releases build `arondo-runner` and `arondo-cli` for Linux amd64, macOS amd64, and macOS arm64.

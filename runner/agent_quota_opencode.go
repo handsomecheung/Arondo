@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"log"
 	"math"
 	"os/exec"
 	"time"
@@ -73,7 +72,7 @@ type opencodeAuth struct {
 func readOpencodeAuth(ctx context.Context) opencodeAuth {
 	out, err := exec.CommandContext(ctx, "opencode", "api", "GET", "/api/integration").Output()
 	if err != nil {
-		log.Printf("[quota/opencode] auth lookup failed: %v", err)
+		logDebugf("[quota/opencode] auth lookup failed: %v", err)
 		return opencodeAuth{}
 	}
 
@@ -89,7 +88,7 @@ func readOpencodeAuth(ctx context.Context) opencodeAuth {
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(out, &response); err != nil {
-		log.Printf("[quota/opencode] auth response unreadable: %v", err)
+		logDebugf("[quota/opencode] auth response unreadable: %v", err)
 		return opencodeAuth{}
 	}
 
@@ -156,12 +155,12 @@ func fetchOpencodeQuota(client *Client) {
 	// OpenCode owns authentication; credentials never leave the runner.
 	output, err := exec.CommandContext(ctx, "opencode", "api", "GET", "/api/experimental/usage/limits").Output()
 	if err != nil {
-		log.Printf("[quota/opencode] usage request failed: %v", err)
+		logDebugf("[quota/opencode] usage request failed: %v", err)
 	}
 
 	quota, parseErr := parseOpencodeQuota(output)
 	if parseErr != nil {
-		log.Printf("[quota/opencode] %v", parseErr)
+		logDebugf("[quota/opencode] %v", parseErr)
 		quota = &OpencodeQuota{Account: opencodeAccountUnauthenticated, Plan: opencodePlanUnknown}
 	}
 

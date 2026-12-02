@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -547,7 +546,7 @@ func (tm *TaskManager) Kill(taskID string, signal syscall.Signal) error {
 			}
 			for _, pid := range pidsToWatch {
 				if err := syscall.Kill(pid, 0); err == nil {
-					log.Printf("[task-manager] escalating task %s process %d to SIGKILL", taskID, pid)
+					logInfof("[task-manager] escalating task %s process %d to SIGKILL", taskID, pid)
 					if pgid, pErr := syscall.Getpgid(pid); pErr == nil && pgid > 0 {
 						_ = syscall.Kill(-pgid, syscall.SIGKILL)
 					}

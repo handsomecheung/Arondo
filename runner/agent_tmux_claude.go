@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log"
 	"os"
 	"os/exec"
 	"regexp"
@@ -15,11 +14,11 @@ func fetchClaudeQuota(client *Client, method string) {
 
 	cwd, err := os.Getwd()
 	if err != nil {
-		log.Printf("[quota/claude] failed to get cwd: %v", err)
+		logDebugf("[quota/claude] failed to get cwd: %v", err)
 		return
 	}
 	if err := run("tmux", "new-session", "-d", "-s", session, "-c", cwd, "-x", "220", "-y", "50", "claude"); err != nil {
-		log.Printf("[quota/claude] failed to start tmux session: %v", err)
+		logDebugf("[quota/claude] failed to start tmux session: %v", err)
 		return
 	}
 	defer run("tmux", "kill-session", "-t", session) //nolint
@@ -27,7 +26,7 @@ func fetchClaudeQuota(client *Client, method string) {
 	time.Sleep(10 * time.Second)
 
 	if method == "LLM" {
-		log.Printf("[quota/claude] method is LLM; using interactive LLM loop directly from initial screen")
+		logDebugf("[quota/claude] method is LLM; using interactive LLM loop directly from initial screen")
 		interactiveLlmQuotaLoop(client, "claude", session)
 		return
 	}
@@ -36,7 +35,7 @@ func fetchClaudeQuota(client *Client, method string) {
 
 
 	if err := run("tmux", "send-keys", "-t", session, "/status", "Enter"); err != nil {
-		log.Printf("[quota/claude] failed to send /status: %v", err)
+		logDebugf("[quota/claude] failed to send /status: %v", err)
 		return
 	}
 
@@ -44,25 +43,25 @@ func fetchClaudeQuota(client *Client, method string) {
 		return strings.Contains(text, "Email") && (strings.Contains(text, "Login method") || strings.Contains(text, "API key:"))
 	})
 	if err != nil {
-		log.Printf("[quota/claude] timed out waiting for status output: %v", err)
+		logDebugf("[quota/claude] timed out waiting for status output: %v", err)
 	}
 
 	if path, werr := writeTmp("claude-status", statusOutput); werr != nil {
-		log.Printf("[quota/claude] failed to write status output: %v", werr)
+		logDebugf("[quota/claude] failed to write status output: %v", werr)
 	} else {
-		log.Printf("[quota/claude] status output saved to: %s", path)
+		logDebugf("[quota/claude] status output saved to: %s", path)
 	}
 
 	sq := parseClaudeStatus(statusOutput)
 	if sq.Account == "" || sq.Plan == "" {
-		log.Printf("[quota/claude] default status parsing failed; checking LLM fallback")
+		logDebugf("[quota/claude] default status parsing failed; checking LLM fallback")
 		interactiveLlmQuotaLoop(client, "claude", session)
 		return
 	}
 
 	if sq.IsAPIKey {
 		sendQuotaUpdate(client, "claude", sq)
-		log.Printf("[quota/claude] API Key billing detected; skipping quota fetch")
+		logDebugf("[quota/claude] API Key billing detected; skipping quota fetch")
 		return
 	}
 
@@ -71,7 +70,7 @@ func fetchClaudeQuota(client *Client, method string) {
 	time.Sleep(2 * time.Second)
 
 	if err := run("tmux", "send-keys", "-t", session, "/usage", "Enter"); err != nil {
-		log.Printf("[quota/claude] failed to send /usage: %v", err)
+		logDebugf("[quota/claude] failed to send /usage: %v", err)
 		return
 	}
 
@@ -79,18 +78,18 @@ func fetchClaudeQuota(client *Client, method string) {
 		return strings.Contains(text, "Current week") && strings.Contains(text, "Current session")
 	})
 	if err != nil {
-		log.Printf("[quota/claude] timed out waiting for usage output: %v", err)
+		logDebugf("[quota/claude] timed out waiting for usage output: %v", err)
 	}
 
 	if path, werr := writeTmp("claude-usage", usageOutput); werr != nil {
-		log.Printf("[quota/claude] failed to write usage output: %v", werr)
+		logDebugf("[quota/claude] failed to write usage output: %v", werr)
 	} else {
-		log.Printf("[quota/claude] usage output saved to: %s", path)
+		logDebugf("[quota/claude] usage output saved to: %s", path)
 	}
 
 	uq := parseClaudeUsage(usageOutput)
 	if uq.HourRemain == nil && uq.WeekRemain == nil {
-		log.Printf("[quota/claude] default usage parsing failed; checking LLM fallback")
+		logDebugf("[quota/claude] default usage parsing failed; checking LLM fallback")
 		interactiveLlmQuotaLoop(client, "claude", session)
 		return
 	}
@@ -101,13 +100,13 @@ func fetchClaudeQuota(client *Client, method string) {
 	merged.WeekRemain = uq.WeekRemain
 	merged.WeekResetsAt = uq.WeekResetsAt
 	sendQuotaUpdate(client, "claude", &merged)
-	log.Printf("[quota/claude] plan          : %s", sq.Plan)
-	log.Printf("[quota/claude] account       : %s", sq.Account)
-	log.Printf("[quota/claude] default model : %s", sq.DefaultModel)
-	log.Printf("[quota/claude] hour remain   : %s", fmtF(uq.HourRemain))
-	log.Printf("[quota/claude] hour resets   : %s", fmtI(uq.HourResetAt))
-	log.Printf("[quota/claude] week remain   : %s", fmtF(uq.WeekRemain))
-	log.Printf("[quota/claude] week resets   : %s", fmtI(uq.WeekResetsAt))
+	logDebugf("[quota/claude] plan          : %s", sq.Plan)
+	logDebugf("[quota/claude] account       : %s", sq.Account)
+	logDebugf("[quota/claude] default model : %s", sq.DefaultModel)
+	logDebugf("[quota/claude] hour remain   : %s", fmtF(uq.HourRemain))
+	logDebugf("[quota/claude] hour resets   : %s", fmtI(uq.HourResetAt))
+	logDebugf("[quota/claude] week remain   : %s", fmtF(uq.WeekRemain))
+	logDebugf("[quota/claude] week resets   : %s", fmtI(uq.WeekResetsAt))
 }
 
 // ClaudeQuota holds parsed account and quota data from /status and /usage.

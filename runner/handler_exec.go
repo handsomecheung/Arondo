@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/base64"
-	"log"
 	"os"
 	"regexp"
 	"strconv"
@@ -145,7 +144,7 @@ func (h *Handler) handleExecAgent(msg *Message) {
 		return
 	}
 
-	log.Printf("started agent task %s (pid=%d): %s", req.TaskID, pid, req.Command)
+	logInfof("started agent task %s (pid=%d): %s", req.TaskID, pid, req.Command)
 	h.sendResponse(msg.ID, execStartResponse{OK: true, TaskID: req.TaskID, PID: pid})
 }
 
@@ -207,7 +206,7 @@ func (h *Handler) handleExecScript(msg *Message) {
 		return
 	}
 
-	log.Printf("started script task %s (pid=%d): %s", req.TaskID, pid, req.Command)
+	logInfof("started script task %s (pid=%d): %s", req.TaskID, pid, req.Command)
 	h.sendResponse(msg.ID, execStartResponse{OK: true, TaskID: req.TaskID, PID: pid})
 }
 
@@ -228,7 +227,7 @@ func (h *Handler) handleExecCancel(msg *Message) {
 		return
 	}
 
-	log.Printf("cancelled task %s with signal %v", req.TaskID, sig)
+	logInfof("cancelled task %s with signal %v", req.TaskID, sig)
 	h.sendResponse(msg.ID, OkResponse{OK: true})
 }
 
@@ -253,7 +252,7 @@ func (h *Handler) handleExecRestart(msg *Message) {
 		return
 	}
 
-	log.Printf("restarted script task %s (new pid=%d)", req.TaskID, pid)
+	logInfof("restarted script task %s (new pid=%d)", req.TaskID, pid)
 	h.sendResponse(msg.ID, execStartResponse{OK: true, TaskID: req.TaskID, PID: pid})
 }
 
@@ -298,6 +297,6 @@ func (h *Handler) handleShellSpawn(msg *Message) {
 		return
 	}
 
-	log.Printf("started shell task %s (pid=%d)", req.TaskID, pid)
+	logInfof("started shell task %s (pid=%d)", req.TaskID, pid)
 	h.sendResponse(msg.ID, execStartResponse{OK: true, TaskID: req.TaskID, PID: pid})
 }

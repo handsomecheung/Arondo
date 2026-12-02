@@ -4,7 +4,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"log"
 	"os"
 	"os/signal"
 	"syscall"
@@ -16,6 +15,7 @@ func main() {
 	check := flag.Bool("check-connection", false, "Check server authentication and WebSocket Ping/Pong without registering, then exit")
 	version := flag.Bool("version", false, "Print the runner version and exit")
 	autoUpdate := flag.Bool("auto-update", false, "Automatically download and apply runner updates (default: log update notices only)")
+	logLevelFlag := flag.String("log-level", "", "Log level: info or debug (default: info, can also set ARONDO_LOG_LEVEL)")
 	flag.Parse()
 	if *version {
 		fmt.Println(Version)
@@ -27,20 +27,22 @@ func main() {
 		runnerToken = os.Getenv("ARONDO_RUNNER_TOKEN")
 	}
 
-	log.SetFlags(log.Ltime | log.Lmsgprefix)
-	log.SetPrefix("[runner] ")
+	if err := initLogger(*logLevelFlag); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 
 	if *check {
-		log.Printf("checking connection to %s", *serverURL)
+		logInfof("checking connection to %s", *serverURL)
 		if err := checkConnection(context.Background(), *serverURL, runnerToken); err != nil {
-			log.Printf("connection check failed: %v", err)
+			logInfof("connection check failed: %v", err)
 			os.Exit(1)
 		}
-		log.Println("connection check succeeded")
+		logInfoln("connection check succeeded")
 		return
 	}
 
-	log.Printf("starting runner, connecting to %s", *serverURL)
+	logInfof("starting runner, connecting to %s", *serverURL)
 
 	client := NewClient(*serverURL, runnerToken)
 	client.handler.autoUpdate = *autoUpdate
