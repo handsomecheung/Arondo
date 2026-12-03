@@ -25,6 +25,6 @@ func scriptShell(command string) (string, []string) {
 
 // execCommand is a helper that wraps exec.Command and logs the command execution.
 func execCommand(name string, arg ...string) *exec.Cmd {
-	logInfof("Executing command: %s %s", name, strings.Join(arg, " "))
+	logDebugf("Executing command: %s %s", name, strings.Join(arg, " "))
 	return exec.Command(name, arg...)
 }
