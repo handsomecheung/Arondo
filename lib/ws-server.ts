@@ -17,6 +17,7 @@ const EVENT_TYPE_MAP: Record<string, string> = {
   terminal_exit: "terminal:exit",
   shell_output: "shell:output",
   shell_exit: "shell:exit",
+  shell_status: "shell:status",
   gen_updated: "gen:updated",
 };
 
@@ -208,10 +209,14 @@ export function setupWebSocketServer(wss: WebSocketServer): void {
         }
 
         case "shell:spawn": {
-          const shellId = msg.sessionId
-            ? `shell-${msg.sessionId}`
-            : `shell-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-          const runnerId = msg.runnerId ? runnerManager.resolveRunnerId(msg.runnerId) : undefined;
+          const shellId = msg.shellId
+            ? String(msg.shellId)
+            : msg.sessionId
+              ? `shell-${msg.sessionId}`
+              : `shell-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          const runnerId = msg.runnerId
+            ? runnerManager.resolveRunnerId(msg.runnerId)
+            : runnerManager.getRunnerForShell(shellId);
 
           if (runnerId) {
             const isAllowed = await runnerManager.isTokenAllowedForRunnerId(runnerId, token);
@@ -225,7 +230,9 @@ export function setupWebSocketServer(wss: WebSocketServer): void {
               break;
             }
 
-            if (shellToRunner.get(shellId) === runnerId) {
+            const knownRunnerId = shellToRunner.get(shellId) || runnerManager.getRunnerForShell(shellId);
+            if (knownRunnerId === runnerId) {
+              shellToRunner.set(shellId, runnerId);
               // Shell already exists on this runner, reconnect (attach) and replay buffer
               shellIds.add(shellId);
               const promise = runnerManager
@@ -255,6 +262,11 @@ export function setupWebSocketServer(wss: WebSocketServer): void {
                     })
                     .then(() => {
                       shellToRunner.set(shellId, runnerId);
+                      runnerManager.registerShellMeta(shellId, {
+                        runnerId,
+                        sessionId: msg.sessionId,
+                        workDir: cwd || undefined,
+                      });
                       if (ws.readyState === WebSocket.OPEN) {
                         ws.send(JSON.stringify({ type: "shell:spawned", shellId }));
                       }
@@ -281,6 +293,11 @@ export function setupWebSocketServer(wss: WebSocketServer): void {
                 })
                 .then(() => {
                   shellToRunner.set(shellId, runnerId);
+                  runnerManager.registerShellMeta(shellId, {
+                    runnerId,
+                    sessionId: msg.sessionId,
+                    workDir: cwd || undefined,
+                  });
                   shellIds.add(shellId);
                   if (ws.readyState === WebSocket.OPEN) {
                     ws.send(JSON.stringify({ type: "shell:spawned", shellId }));
@@ -314,7 +331,7 @@ export function setupWebSocketServer(wss: WebSocketServer): void {
         }
         case "shell:input": {
           if (msg.shellId) {
-            const runnerId = shellToRunner.get(msg.shellId);
+            const runnerId = shellToRunner.get(msg.shellId) || runnerManager.getRunnerForShell(msg.shellId);
             if (runnerId) {
               const isAllowed = await runnerManager.isTokenAllowedForRunnerId(runnerId, token);
               if (!isAllowed) {
@@ -332,7 +349,7 @@ export function setupWebSocketServer(wss: WebSocketServer): void {
         }
         case "shell:resize": {
           if (msg.shellId) {
-            const runnerId = shellToRunner.get(msg.shellId);
+            const runnerId = shellToRunner.get(msg.shellId) || runnerManager.getRunnerForShell(msg.shellId);
             if (runnerId) {
               const isAllowed = await runnerManager.isTokenAllowedForRunnerId(runnerId, token);
               if (!isAllowed) {
@@ -351,7 +368,7 @@ export function setupWebSocketServer(wss: WebSocketServer): void {
         }
         case "shell:kill": {
           if (msg.shellId) {
-            const runnerId = shellToRunner.get(msg.shellId);
+            const runnerId = shellToRunner.get(msg.shellId) || runnerManager.getRunnerForShell(msg.shellId);
             if (runnerId) {
               const isAllowed = await runnerManager.isTokenAllowedForRunnerId(runnerId, token);
               if (!isAllowed) {

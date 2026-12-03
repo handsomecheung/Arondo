@@ -54,7 +54,32 @@ export async function GET(request: NextRequest) {
     }),
   );
 
-  return NextResponse.json(tasksWithInputState);
+  const busyShells = runnerManager.getBusyShells();
+  const terminalTasks = [];
+  for (const shell of busyShells) {
+    if (shell.sessionId && isGenSubSessionId(shell.sessionId)) continue;
+    const session = shell.sessionId ? sessionsById.get(shell.sessionId) : undefined;
+    if (session?.automation && !showAutomationSessions) continue;
+    if (shell.sessionId && isSessionArchived(shell.sessionId)) continue;
+    const projectId = shell.projectId || session?.projectId;
+    if (projectId && !projectsById.has(projectId)) continue;
+    const isAllowed = await runnerManager.isTokenAllowedForRunnerId(shell.runnerId, token);
+    if (!isAllowed) continue;
+    terminalTasks.push({
+      taskId: shell.taskId,
+      runnerId: shell.runnerId,
+      sessionId: shell.sessionId || "",
+      messageId: "",
+      type: "terminal" as const,
+      pid: shell.pid,
+      createdAt: shell.busySince,
+      command: shell.command,
+      workDir: shell.workDir,
+      projectId,
+    });
+  }
+
+  return NextResponse.json([...tasksWithInputState, ...terminalTasks]);
 }
 
 export const dynamic = "force-dynamic";

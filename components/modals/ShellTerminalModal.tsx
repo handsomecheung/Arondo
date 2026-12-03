@@ -10,10 +10,11 @@ interface Props {
   repoPath?: string;
   runnerId?: string;
   sessionId?: string | null;
+  shellId?: string;
   ws: WebSocket | null;
 }
 
-export default function ShellTerminalModal({ open, onClose, repoPath, runnerId, sessionId, ws }: Props) {
+export default function ShellTerminalModal({ open, onClose, repoPath, runnerId, sessionId, shellId, ws }: Props) {
   const [hasOpened, setHasOpened] = useState(false);
 
   useEffect(() => {
@@ -45,7 +46,7 @@ export default function ShellTerminalModal({ open, onClose, repoPath, runnerId, 
         </div>
         <div className="modal-body" style={{ padding: 0, overflow: "hidden" }}>
           {open && (
-            <ShellTerminal ws={ws} cwd={repoPath} runnerId={runnerId} sessionId={sessionId ?? undefined} open={open} onClose={onClose} />
+            <ShellTerminal ws={ws} cwd={repoPath} runnerId={runnerId} sessionId={sessionId ?? undefined} shellId={shellId} open={open} onClose={onClose} />
           )}
         </div>
       </div>

@@ -133,6 +133,44 @@ func (tm *TaskManager) closeIdleShells(shells []*task) {
 	}
 }
 
+type ShellStatusUpdate struct {
+	TaskID    string `json:"taskId"`
+	PID       int    `json:"pid,omitempty"`
+	WorkDir   string `json:"workDir,omitempty"`
+	Busy      bool   `json:"busy"`
+	Command   string `json:"command,omitempty"`
+	BusySince int64  `json:"busySince,omitempty"`
+}
+
+func truncateShellCommand(cmd string) string {
+	cmd = strings.Join(strings.Fields(cmd), " ")
+	if len(cmd) > 120 {
+		return cmd[:117] + "..."
+	}
+	return cmd
+}
+
+func (tm *TaskManager) ListBusyShells() []ShellStatusUpdate {
+	tm.mu.RLock()
+	defer tm.mu.RUnlock()
+	shells := make([]ShellStatusUpdate, 0)
+	for _, t := range tm.tasks {
+		t.mu.Lock()
+		if t.isShell && !t.done && t.shellBusy && t.cmd != nil && t.cmd.Process != nil {
+			shells = append(shells, ShellStatusUpdate{
+				TaskID:    t.id,
+				PID:       t.cmd.Process.Pid,
+				WorkDir:   t.workDir,
+				Busy:      true,
+				Command:   t.shellCommand,
+				BusySince: t.shellBusySince,
+			})
+		}
+		t.mu.Unlock()
+	}
+	return shells
+}
+
 func shellMatchesComm(shellPath, comm string, maxLen int) bool {
 	comm = strings.TrimPrefix(strings.TrimSpace(comm), "-")
 	if comm == "" || shellPath == "" {

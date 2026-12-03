@@ -7,7 +7,7 @@ import type { AutoModelEffort } from "@/lib/llm/automodel/types";
 
 export interface ExecCardItem {
   id: string;
-  type: "agent" | "script" | "command";
+  type: "agent" | "script" | "command" | "terminal";
   agentType?: string;
   title: string;
   model?: string;
@@ -167,6 +167,7 @@ export default function ExecCard({
 
   const isRunning = item.status === "running";
   const hasLog = !!item.messageId;
+  const canStop = isRunning && (hasLog || item.type === "terminal") && !!onStopTask;
 
   let statusClass = "exec-card-running";
   if (!isRunning) {
@@ -178,7 +179,7 @@ export default function ExecCard({
   const hasMenuItems =
     !!extraMenuItems ||
     (!!item.command && !!onShowCommand) ||
-    (isRunning && hasLog && !!onStopTask) ||
+    canStop ||
     (isRunning && item.type === "script" && !!onRestartScript) ||
     !!onRerunTask ||
     (!isRunning && !!onDeleteTask);
@@ -202,7 +203,7 @@ export default function ExecCard({
             </button>
           ) : isRunning ? (
             <span className="exec-card-spinner" />
-          ) : item.type === "command" ? (
+          ) : item.type === "command" || item.type === "terminal" ? (
             <IconTerminal />
           ) : item.type === "script" ? (
             <IconShell />
@@ -220,7 +221,7 @@ export default function ExecCard({
         </div>
         <div className="exec-card-info">
           <div className="exec-card-title">
-            {item.type === "script" ? "Script" : item.type === "command" ? "Command" : "Agent"}: {item.title}
+            {item.type === "script" ? "Script" : item.type === "command" ? "Command" : item.type === "terminal" ? "Terminal" : "Agent"}: {item.title}
           </div>
           {item.model && (
             <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2, overflowWrap: "anywhere" }}>
@@ -317,7 +318,7 @@ export default function ExecCard({
                         <span>Rerun</span>
                       </button>
                     )}
-                    {isRunning && hasLog && onStopTask && (
+                    {canStop && (
                       <button
                         className="task-menu-item danger"
                         onClick={() => {

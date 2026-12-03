@@ -5,7 +5,9 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import ScriptExecCard from "@/components/ScriptExecCard";
 import AgentExecCard from "@/components/AgentExecCard";
+import ExecCard from "@/components/ExecCard";
 import UserTodoMessageCard from "@/components/UserTodoMessageCard";
+import ShellTerminalModal from "@/components/modals/ShellTerminalModal";
 import {
   IconArrowLeft, IconLogo, IconX, IconInbox, IconTerminal, IconCode, IconChevronDown, IconRefresh,
 } from "@/components/Icons";
@@ -58,7 +60,7 @@ interface ServerTask {
   runnerId: string;
   sessionId: string;
   messageId: string;
-  type: "agent" | "script" | "detached-agent";
+  type: "agent" | "script" | "detached-agent" | "terminal";
   scriptName?: string;
   pid?: number;
   createdAt: number;
@@ -66,6 +68,7 @@ interface ServerTask {
   exitCode?: number;
   stoppedByUser?: boolean;
   command?: string;
+  workDir?: string;
   projectId?: string;
   prompt?: string;
   agentType?: string;
@@ -74,7 +77,7 @@ interface ServerTask {
 
 interface TaskItem {
   id: string;
-  type: "script" | "agent" | "detached-agent";
+  type: "script" | "agent" | "detached-agent" | "terminal";
   name: string;
   sessionId: string;
   sessionName: string;
@@ -83,6 +86,10 @@ interface TaskItem {
   completedAt?: number;
   messageId?: string;
   command?: string;
+  workDir?: string;
+  runnerId?: string;
+  runnerName?: string;
+  pid?: number;
   scriptName?: string;
   projectId?: string;
   prompt?: string;
@@ -126,28 +133,34 @@ export default function TasksPage() {
   const wsRef = useRef<WebSocket | null>(null);
   const [wsInstance, setWsInstance] = useState<WebSocket | null>(null);
   const [terminalTask, setTerminalTask] = useState<TaskItem | null>(null);
+  const [shellModalTask, setShellModalTask] = useState<TaskItem | null>(null);
   const [commandTask, setCommandTask] = useState<TaskItem | null>(null);
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const sessionsRef = useRef<Session[]>([]);
   const projectsRef = useRef<Project[]>([]);
+  const runnerNamesRef = useRef<Map<string, string>>(new Map());
   const sessionProjectIdsRef = useRef<Map<string, string>>(new Map());
   const [groupBy, setGroupBy] = useState<"session" | "status">("session");
-  const [filterType, setFilterType] = useState<"both" | "agent" | "script">("both");
+  const [filterType, setFilterType] = useState<"all" | "agent" | "script" | "terminal">("all");
   const [filterDropdownOpen, setFilterDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const loadInitialTasks = useCallback(async () => {
     try {
-      const [tasksRes, sessionsRes, projectsRes] = await Promise.all([
+      const [tasksRes, sessionsRes, projectsRes, runnersRes] = await Promise.all([
         fetch("/api/tasks"),
         fetch("/api/sessions"),
         fetch("/api/projects"),
+        fetch("/api/runners").catch(() => null),
       ]);
       const serverTasks: ServerTask[] = await tasksRes.json();
       const sessions: Session[] = await sessionsRes.json();
       const projectsList: Project[] = await projectsRes.json();
+      const runnersList: { id: string; name?: string }[] = runnersRes && runnersRes.ok ? await runnersRes.json() : [];
+      const runnerNameMap = new Map(runnersList.map((r) => [r.id, r.name || r.id]));
+      runnerNamesRef.current = runnerNameMap;
       setProjects(projectsList);
       setSessions(sessions);
       const sessionMap = new Map(sessions.map((s) => [s.id, s]));
@@ -166,11 +179,13 @@ export default function TasksPage() {
       }
 
       const initTasks: TaskItem[] = serverTasks
-        .filter((t) => sessionMap.get(t.sessionId)?.automation || visibleProjectIds.has(t.projectId || sessionMap.get(t.sessionId)?.projectId || ""))
+        .filter((t) => t.type === "terminal" || sessionMap.get(t.sessionId)?.automation || visibleProjectIds.has(t.projectId || sessionMap.get(t.sessionId)?.projectId || ""))
         .map((t) => {
           const session = sessionMap.get(t.sessionId);
           let name: string;
-          if (t.type === "agent" || t.type === "detached-agent") {
+          if (t.type === "terminal") {
+            name = t.command || "shell";
+          } else if (t.type === "agent" || t.type === "detached-agent") {
             name = `${t.type === "detached-agent" ? "Separate Agent" : "Agent"}: ${t.prompt || session?.name || t.sessionId}`;
           } else {
             name = `Script: ${t.scriptName || "unknown"}`;
@@ -192,6 +207,10 @@ export default function TasksPage() {
             completedAt: t.completedAt,
             messageId: t.messageId,
             command: t.command,
+            workDir: t.workDir,
+            runnerId: t.runnerId,
+            runnerName: t.runnerId ? (runnerNameMap.get(t.runnerId) || t.runnerId) : undefined,
+            pid: t.pid,
             scriptName: t.scriptName,
             projectId: t.projectId || session?.projectId,
             prompt: t.prompt,
@@ -506,6 +525,63 @@ export default function TasksPage() {
               );
             }
           }
+
+          if (event.type === "shell:status") {
+            const shell = event as unknown as {
+              taskId: string;
+              runnerId: string;
+              pid?: number;
+              workDir?: string;
+              busy: boolean;
+              command?: string;
+              busySince?: number;
+              sessionId?: string;
+              projectId?: string;
+            };
+            if (!shell.taskId) return;
+            if (!shell.busy) {
+              setTaskQueue((prev) => prev.filter((t) => !(t.id === shell.taskId && t.type === "terminal")));
+              return;
+            }
+            const resolvedProjectId = shell.projectId || (shell.sessionId ? sessionProjectIdsRef.current.get(shell.sessionId) : undefined);
+            if (resolvedProjectId && !projectsRef.current.some((project) => project.id === resolvedProjectId) &&
+                !(shell.sessionId && sessionsRef.current.some((session) => session.id === shell.sessionId && session.automation))) {
+              return;
+            }
+            const session = shell.sessionId ? sessionsRef.current.find((s) => s.id === shell.sessionId) : undefined;
+            const runnerName = shell.runnerId ? (runnerNamesRef.current.get(shell.runnerId) || shell.runnerId) : undefined;
+            const item: TaskItem = {
+              id: shell.taskId,
+              type: "terminal",
+              name: shell.command || "shell",
+              sessionId: shell.sessionId || "",
+              sessionName: session?.name || "",
+              status: "running",
+              createdAt: shell.busySince || Date.now(),
+              command: shell.command,
+              workDir: shell.workDir,
+              runnerId: shell.runnerId,
+              runnerName,
+              pid: shell.pid,
+              projectId: resolvedProjectId,
+            };
+            setTaskQueue((prev) => {
+              const idx = prev.findIndex((t) => t.id === shell.taskId && t.type === "terminal");
+              if (idx !== -1) {
+                const next = [...prev];
+                next[idx] = item;
+                return next;
+              }
+              return [item, ...prev];
+            });
+          }
+
+          if (event.type === "shell:exit") {
+            const { shellId } = event as unknown as { shellId?: string };
+            if (shellId) {
+              setTaskQueue((prev) => prev.filter((t) => !(t.id === shellId && t.type === "terminal")));
+            }
+          }
         } catch {
           // ignore
         }
@@ -534,7 +610,8 @@ export default function TasksPage() {
 
   const filteredTasks = taskQueue.filter((task) => {
     if (task.status === "done") return false;
-    if (filterType === "both") return true;
+    if (filterType === "all") return true;
+    if (filterType === "agent") return task.type === "agent" || task.type === "detached-agent";
     return task.type === filterType;
   });
 
@@ -548,6 +625,26 @@ export default function TasksPage() {
   }, [taskQueue.length, hasRunningTasks]);
 
   const handleKillTask = async (task: TaskItem) => {
+    if (task.type === "terminal") {
+      try {
+        setTaskQueue((prev) =>
+          prev.map((t) =>
+            t.id === task.id
+              ? { ...t, status: "stopped" as const, completedAt: Date.now() }
+              : t,
+          ),
+        );
+        await fetch("/api/tasks/kill", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ taskId: task.id }),
+        });
+      } catch (err) {
+        setActionError("Failed to stop terminal. Please try again.");
+        console.error("Failed to kill terminal:", err);
+      }
+      return;
+    }
     if (!task.messageId) return;
     try {
       // Optimistic update: instantly set task status to 'stopped' to update UI
@@ -657,6 +754,139 @@ export default function TasksPage() {
       console.error("Failed to send analysis request:", err);
       setActionError("Failed to send analysis request. Please try again.");
     }
+  };
+
+  const renderTaskCard = (task: TaskItem, subtitle?: string) => {
+    if (task.status === "todo") {
+      return (
+        <UserTodoMessageCard
+          key={task.id}
+          content={task.content || task.name.replace(/^Todo:\s*/, "")}
+          trigger={task.trigger}
+          status="pending"
+          onCancel={() => handleTodoTaskAction(task, { action: "cancel" })}
+          onSendNow={() => handleTodoTaskAction(task, { action: "sendNow" })}
+          onChangeTrigger={(trigger) => handleTodoTaskAction(task, { action: "changeTrigger", trigger })}
+        />
+      );
+    }
+
+    const isRunning = task.status === "running";
+    let statusText: string;
+    if (isRunning) {
+      if (task.type === "script" && task.waitingForInput) {
+        statusText = "Waiting for input";
+      } else {
+        const elapsedMs = taskTimeTicker - task.createdAt;
+        statusText = `Running (${formatDuration(elapsedMs)})...`;
+      }
+    } else if (task.completedAt) {
+      const ago = formatDuration(taskTimeTicker - task.completedAt);
+      statusText = task.status === "stopped"
+        ? `Stopped by user ${ago} ago`
+        : task.status === "done"
+          ? `Completed ${ago} ago`
+          : `Failed ${ago} ago`;
+    } else {
+      statusText = task.status === "stopped"
+        ? "Stopped by user"
+        : task.status === "done"
+          ? "Completed"
+          : "Failed";
+    }
+
+    if (task.type === "terminal") {
+      const terminalSubtitle = [
+        subtitle,
+        !subtitle && task.runnerName ? `Runner: ${task.runnerName}` : undefined,
+        task.workDir,
+      ].filter(Boolean).join(" · ") || undefined;
+      return (
+        <ExecCard
+          key={task.id}
+          item={{
+            id: task.id,
+            type: "terminal",
+            title: task.name,
+            subtitle: terminalSubtitle,
+            status: task.status,
+            statusText,
+            command: task.command,
+          }}
+          onShowCommand={task.command ? () => setCommandTask(task) : undefined}
+          onStopTask={isRunning ? () => handleKillTask(task) : undefined}
+          extraMenuItems={(closeMenu) => (
+            <button
+              className="task-menu-item"
+              onClick={() => {
+                closeMenu();
+                setShellModalTask(task);
+              }}
+            >
+              <IconTerminal size={14} strokeWidth={2.5} />
+              <span>Open Terminal</span>
+            </button>
+          )}
+        />
+      );
+    }
+
+    if (task.type === "agent" || task.type === "detached-agent") {
+      return (
+        <AgentExecCard
+          key={task.id}
+          item={{
+            id: task.id,
+            type: "agent",
+            agentType: task.agentType,
+            title: task.agentType ? agentTypeLabel(task.agentType) : task.name.replace(/^(Agent|Script):\s*/, ""),
+            subtitle,
+            status: task.status,
+            statusText,
+            command: task.command,
+            messageId: task.messageId,
+          }}
+          sessionId={task.sessionId || ""}
+          projectId={task.projectId}
+          ws={wsInstance}
+          onShowCommand={task.command ? () => setCommandTask(task) : undefined}
+          onStopTask={isRunning && task.messageId ? () => handleKillTask(task) : undefined}
+          onRerunTask={task.type === "agent" && (task.status === "error" || task.status === "stopped") ? () => handleRerunTask(task) : undefined}
+          onDeleteTask={!isRunning && !task.sessionId ? () => handleDeleteTask(task) : undefined}
+          onShowPrompt={task.prompt ? () => setCommandTask({ ...task, name: `Agent Prompt`, command: task.prompt }) : undefined}
+          onViewLog={task.messageId ? () => setTerminalTask(task) : undefined}
+        />
+      );
+    }
+
+    return (
+      <ScriptExecCard
+        key={task.id}
+        item={{
+          id: task.id,
+          type: task.type,
+          title: task.name.replace(/^(Agent|Script):\s*/, ""),
+          subtitle,
+          status: task.status,
+          statusText,
+          command: task.command,
+          messageId: task.messageId,
+          waitingForInput: task.waitingForInput,
+        }}
+        sessionId={task.sessionId || ""}
+        projectId={task.projectId}
+        ws={wsInstance}
+        onViewLog={task.messageId ? () => setTerminalTask(task) : undefined}
+        onShowCommand={task.command ? () => setCommandTask(task) : undefined}
+        onStopTask={isRunning && task.messageId ? () => handleKillTask(task) : undefined}
+        onRestartScript={isRunning && task.type === "script" && task.scriptName && task.messageId ? () => handleRestartScript(task) : undefined}
+        onAnalyze={task.sessionId ? (msg) => handleAnalyzeTask(task, msg) : undefined}
+        onRerunTask={task.type === "script" && task.status !== "running"
+          ? () => handleRerunTask(task)
+          : undefined}
+        onDeleteTask={!isRunning && !task.sessionId ? () => handleDeleteTask(task) : undefined}
+      />
+    );
   };
 
   return (
@@ -903,7 +1133,7 @@ export default function TasksPage() {
                   }}
                 >
                   <span style={{ fontSize: 14, color: "var(--text-primary)" }}>
-                    {filterType === "both" ? "Both" : filterType === "agent" ? "Agent" : "Script"}
+                    {filterType === "all" ? "All" : filterType === "agent" ? "Agent" : filterType === "script" ? "Script" : "Terminal"}
                   </span>
                   <span
                     style={{
@@ -935,7 +1165,7 @@ export default function TasksPage() {
                       gap: 2,
                     }}
                   >
-                    {(["both", "agent", "script"] as const).map((type) => (
+                    {(["all", "agent", "script", "terminal"] as const).map((type) => (
                       <button
                         key={type}
                         onClick={() => {
@@ -957,7 +1187,7 @@ export default function TasksPage() {
                           whiteSpace: "nowrap",
                         }}
                       >
-                        {type === "both" ? "Both" : type === "agent" ? "Agent" : "Script"}
+                        {type === "all" ? "All" : type === "agent" ? "Agent" : type === "script" ? "Script" : "Terminal"}
                       </button>
                     ))}
                   </div>
@@ -983,7 +1213,7 @@ export default function TasksPage() {
                 No tasks matching the filter
               </p>
               <p style={{ color: "var(--text-muted)", fontSize: 12, margin: "4px 0 0" }}>
-                Try switching the filter to &quot;Both&quot; to view all tasks.
+                Try switching the filter to &quot;All&quot; to view all tasks.
               </p>
             </div>
           ) : (
@@ -992,7 +1222,7 @@ export default function TasksPage() {
                 if (groupBy === "session") {
                   const groupMap = new Map<string, SessionGroup>();
                   for (const task of filteredTasks) {
-                    const groupKey = task.sessionId || `global-${task.projectId || "unknown"}`;
+                    const groupKey = task.sessionId || (task.projectId ? `global-${task.projectId}` : `runner-${task.runnerId || "unknown"}`);
                     let group = groupMap.get(groupKey);
                     if (!group) {
                       group = {
@@ -1021,6 +1251,7 @@ export default function TasksPage() {
                     const projectId = group.tasks[0]?.projectId;
                     const project = projects.find((p) => p.id === projectId);
                     const projectName = project ? project.repoPath.split("/").pop() || project.repoPath : "Unknown Project";
+                    const runnerName = group.tasks[0]?.runnerName || group.tasks[0]?.runnerId || "Unknown Runner";
                     return (
                       <div key={group.groupId}>
                         <div
@@ -1034,25 +1265,42 @@ export default function TasksPage() {
                         >
                           {group.hasRunning && <span className="task-spinner" />}
                           {isGlobal ? (
-                            <a
-                              href={`/project/${projectId}`}
-                              style={{
-                                fontSize: 13,
-                                fontWeight: 600,
-                                color: "var(--accent)",
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                                whiteSpace: "nowrap",
-                                flex: 1,
-                                textDecoration: "none",
-                                cursor: "pointer",
-                              }}
-                              title={projectName}
-                              onMouseEnter={(e) => (e.currentTarget.style.textDecoration = "underline")}
-                              onMouseLeave={(e) => (e.currentTarget.style.textDecoration = "none")}
-                            >
-                              🌐 Project: {projectName}
-                            </a>
+                            projectId ? (
+                              <a
+                                href={`/project/${projectId}`}
+                                style={{
+                                  fontSize: 13,
+                                  fontWeight: 600,
+                                  color: "var(--accent)",
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                  flex: 1,
+                                  textDecoration: "none",
+                                  cursor: "pointer",
+                                }}
+                                title={projectName}
+                                onMouseEnter={(e) => (e.currentTarget.style.textDecoration = "underline")}
+                                onMouseLeave={(e) => (e.currentTarget.style.textDecoration = "none")}
+                              >
+                                🌐 Project: {projectName}
+                              </a>
+                            ) : (
+                              <span
+                                style={{
+                                  fontSize: 13,
+                                  fontWeight: 600,
+                                  color: "var(--text-secondary)",
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                  flex: 1,
+                                }}
+                                title={runnerName}
+                              >
+                                🖥 Runner: {runnerName}
+                              </span>
+                            )
                           ) : (
                             <a
                               href={`/session/${group.sessionId}`}
@@ -1085,101 +1333,7 @@ export default function TasksPage() {
                           </span>
                         </div>
                         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                          {group.tasks.map((task) => {
-                            if (task.status === "todo") {
-                              return (
-                                <UserTodoMessageCard
-                                  key={task.id}
-                                  content={task.content || task.name.replace(/^Todo:\s*/, "")}
-                                  trigger={task.trigger}
-                                  status="pending"
-                                  onCancel={() => handleTodoTaskAction(task, { action: "cancel" })}
-                                  onSendNow={() => handleTodoTaskAction(task, { action: "sendNow" })}
-                                  onChangeTrigger={(trigger) => handleTodoTaskAction(task, { action: "changeTrigger", trigger })}
-                                />
-                              );
-                            }
-
-                            const isRunning = task.status === "running";
-
-                            let statusText: string;
-                            if (isRunning) {
-                              if (task.type === "script" && task.waitingForInput) {
-                                statusText = "Waiting for input";
-                              } else {
-                                const elapsedMs = taskTimeTicker - task.createdAt;
-                                statusText = `Running (${formatDuration(elapsedMs)})...`;
-                              }
-                            } else if (task.completedAt) {
-                              const ago = formatDuration(taskTimeTicker - task.completedAt);
-                              statusText = task.status === "stopped"
-                                ? `Stopped by user ${ago} ago`
-                                : task.status === "done"
-                                  ? `Completed ${ago} ago`
-                                  : `Failed ${ago} ago`;
-                            } else {
-                              statusText = task.status === "stopped"
-                                ? "Stopped by user"
-                                : task.status === "done"
-                                  ? "Completed"
-                                  : "Failed";
-                            }
-
-                            if (task.type === "agent" || task.type === "detached-agent") {
-                              return (
-                                <AgentExecCard
-                                  key={task.id}
-                                  item={{
-                                    id: task.id,
-                                    type: "agent",
-                                    agentType: task.agentType,
-                                    title: task.agentType ? agentTypeLabel(task.agentType) : task.name.replace(/^(Agent|Script):\s*/, ""),
-                                    status: task.status,
-                                    statusText,
-                                    command: task.command,
-                                    messageId: task.messageId,
-                                  }}
-                                  sessionId={task.sessionId || ""}
-                                  projectId={task.projectId}
-                                  ws={wsInstance}
-                                  onShowCommand={task.command ? () => setCommandTask(task) : undefined}
-                                  onStopTask={isRunning && task.messageId ? () => handleKillTask(task) : undefined}
-                                  onRerunTask={task.type === "agent" && (task.status === "error" || task.status === "stopped") ? () => handleRerunTask(task) : undefined}
-                                  onDeleteTask={!isRunning && !task.sessionId ? () => handleDeleteTask(task) : undefined}
-                                  onShowPrompt={task.prompt ? () => setCommandTask({ ...task, name: `Agent Prompt`, command: task.prompt }) : undefined}
-                                  onViewLog={task.messageId ? () => setTerminalTask(task) : undefined}
-                                />
-                              );
-                            }
-
-                            return (
-                              <ScriptExecCard
-                                key={task.id}
-                                item={{
-                                  id: task.id,
-                                  type: task.type,
-                                  title: task.name.replace(/^(Agent|Script):\s*/, ""),
-                                  status: task.status,
-                                  statusText,
-                                  command: task.command,
-                                  messageId: task.messageId,
-                                  waitingForInput: task.waitingForInput,
-                                }}
-                                sessionId={task.sessionId || ""}
-                                projectId={task.projectId}
-                                ws={wsInstance}
-                                onViewLog={task.messageId ? () => setTerminalTask(task) : undefined}
-                                onShowCommand={task.command ? () => setCommandTask(task) : undefined}
-                                onStopTask={isRunning && task.messageId ? () => handleKillTask(task) : undefined}
-                                onRestartScript={isRunning && task.type === "script" && task.scriptName && task.messageId ? () => handleRestartScript(task) : undefined}
-                                onAnalyze={task.sessionId ? (msg) => handleAnalyzeTask(task, msg) : undefined}
-                                onRerunTask={task.type === "script" && task.status !== "running"
-                                  ? () => handleRerunTask(task)
-                                  : undefined}
-                                onDeleteTask={!isRunning && !task.sessionId ? () => handleDeleteTask(task) : undefined}
-                              />
-                            );
-                          })}
+                          {group.tasks.map((task) => renderTaskCard(task))}
                         </div>
                       </div>
                     );
@@ -1255,107 +1409,16 @@ export default function TasksPage() {
                         </div>
                         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                           {group.tasks.map((task) => {
-                            if (task.status === "todo") {
-                              return (
-                                <UserTodoMessageCard
-                                  key={task.id}
-                                  content={task.content || task.name.replace(/^Todo:\s*/, "")}
-                                  trigger={task.trigger}
-                                  status="pending"
-                                  onCancel={() => handleTodoTaskAction(task, { action: "cancel" })}
-                                  onSendNow={() => handleTodoTaskAction(task, { action: "sendNow" })}
-                                  onChangeTrigger={(trigger) => handleTodoTaskAction(task, { action: "changeTrigger", trigger })}
-                                />
-                              );
-                            }
-
-                            const isRunning = task.status === "running";
-
-                            let statusText: string;
-                            if (isRunning) {
-                              if (task.type === "script" && task.waitingForInput) {
-                                statusText = "Waiting for input";
-                              } else {
-                                const elapsedMs = taskTimeTicker - task.createdAt;
-                                statusText = `Running (${formatDuration(elapsedMs)})...`;
-                              }
-                            } else if (task.completedAt) {
-                              const ago = formatDuration(taskTimeTicker - task.completedAt);
-                              statusText = task.status === "stopped"
-                                ? `Stopped by user ${ago} ago`
-                                : task.status === "done"
-                                  ? `Completed ${ago} ago`
-                                  : `Failed ${ago} ago`;
-                            } else {
-                              statusText = task.status === "stopped"
-                                ? "Stopped by user"
-                                : task.status === "done"
-                                  ? "Completed"
-                                  : "Failed";
-                            }
-
                             const project = projects.find((p) => p.id === task.projectId);
                             const projectName = project ? project.repoPath.split("/").pop() || project.repoPath : "Unknown Project";
                             const subtitle = task.sessionId
                               ? `Session: ${task.sessionName || "Unnamed Session"}`
-                              : `Project: ${projectName}`;
-
-                            if (task.type === "agent" || task.type === "detached-agent") {
-                              return (
-                                <AgentExecCard
-                                  key={task.id}
-                                  item={{
-                                    id: task.id,
-                                    type: "agent",
-                                    agentType: task.agentType,
-                                    title: task.agentType ? agentTypeLabel(task.agentType) : task.name.replace(/^(Agent|Script):\s*/, ""),
-                                    subtitle,
-                                    status: task.status,
-                                    statusText,
-                                    command: task.command,
-                                    messageId: task.messageId,
-                                  }}
-                                  sessionId={task.sessionId || ""}
-                                  projectId={task.projectId}
-                                  ws={wsInstance}
-                                  onShowCommand={task.command ? () => setCommandTask(task) : undefined}
-                                  onStopTask={isRunning && task.messageId ? () => handleKillTask(task) : undefined}
-                                  onRerunTask={task.type === "agent" && (task.status === "error" || task.status === "stopped") ? () => handleRerunTask(task) : undefined}
-                                  onDeleteTask={!isRunning && !task.sessionId ? () => handleDeleteTask(task) : undefined}
-                                  onShowPrompt={task.prompt ? () => setCommandTask({ ...task, name: `Agent Prompt`, command: task.prompt }) : undefined}
-                                  onViewLog={task.messageId ? () => setTerminalTask(task) : undefined}
-                                />
-                              );
-                            }
-
-                            return (
-                              <ScriptExecCard
-                                key={task.id}
-                                item={{
-                                  id: task.id,
-                                  type: task.type,
-                                  title: task.name.replace(/^(Agent|Script):\s*/, ""),
-                                  subtitle,
-                                  status: task.status,
-                                  statusText,
-                                  command: task.command,
-                                  messageId: task.messageId,
-                                  waitingForInput: task.waitingForInput,
-                                }}
-                                sessionId={task.sessionId || ""}
-                                projectId={task.projectId}
-                                ws={wsInstance}
-                                onViewLog={task.messageId ? () => setTerminalTask(task) : undefined}
-                                onShowCommand={task.command ? () => setCommandTask(task) : undefined}
-                                onStopTask={isRunning && task.messageId ? () => handleKillTask(task) : undefined}
-                                onRestartScript={isRunning && task.type === "script" && task.scriptName && task.messageId ? () => handleRestartScript(task) : undefined}
-                                onAnalyze={task.sessionId ? (msg) => handleAnalyzeTask(task, msg) : undefined}
-                                onRerunTask={task.type === "script" && task.status !== "running"
-                                  ? () => handleRerunTask(task)
-                                  : undefined}
-                                onDeleteTask={!isRunning && !task.sessionId ? () => handleDeleteTask(task) : undefined}
-                              />
-                            );
+                              : task.projectId
+                                ? `Project: ${projectName}`
+                                : task.runnerName
+                                  ? `Runner: ${task.runnerName}`
+                                  : undefined;
+                            return renderTaskCard(task, subtitle);
                           })}
                         </div>
                       </div>
@@ -1411,12 +1474,21 @@ export default function TasksPage() {
                 messageId={terminalTask.messageId}
                 ws={wsInstance}
                 mode={terminalTask.status === "running" ? "live" : "history"}
-                taskType={terminalTask.type === "detached-agent" ? "agent" : terminalTask.type}
+                taskType={terminalTask.type === "script" ? "script" : "agent"}
               />
             </div>
           </div>
         </div>
       )}
+      <ShellTerminalModal
+        open={!!shellModalTask}
+        onClose={() => setShellModalTask(null)}
+        shellId={shellModalTask?.id}
+        runnerId={shellModalTask?.runnerId}
+        sessionId={shellModalTask?.sessionId || undefined}
+        repoPath={shellModalTask?.workDir}
+        ws={wsInstance}
+      />
       {commandTask && commandTask.command && (
         <div className="modal-backdrop" onClick={() => setCommandTask(null)}>
           <div

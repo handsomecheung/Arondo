@@ -22,19 +22,21 @@ interface ShellTerminalProps {
   cwd?: string;
   runnerId?: string;
   sessionId?: string;
+  shellId?: string;
   open?: boolean;
   onClose?: () => void;
 }
 
-export default function ShellTerminal({ ws, cwd, runnerId, sessionId, open, onClose }: ShellTerminalProps) {
+export default function ShellTerminal({ ws, cwd, runnerId, sessionId, shellId, open, onClose }: ShellTerminalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const shellIdRef = useRef<string | null>(null);
-  const lastSpawnRef = useRef<{ ws: WebSocket | null; sessionId?: string; runnerId?: string }>({
+  const lastSpawnRef = useRef<{ ws: WebSocket | null; sessionId?: string; runnerId?: string; shellId?: string }>({
     ws: null,
     sessionId: undefined,
     runnerId: undefined,
+    shellId: undefined,
   });
   const [wsReady, setWsReady] = useState(ws?.readyState === WebSocket.OPEN);
   const [ctrlActive, setCtrlActive] = useState(false);
@@ -157,15 +159,16 @@ export default function ShellTerminal({ ws, cwd, runnerId, sessionId, open, onCl
     const isSameSpawn =
       lastSpawnRef.current.ws === ws &&
       lastSpawnRef.current.sessionId === sessionId &&
-      lastSpawnRef.current.runnerId === runnerId;
+      lastSpawnRef.current.runnerId === runnerId &&
+      lastSpawnRef.current.shellId === shellId;
 
     if (!isSameSpawn) {
-      lastSpawnRef.current = { ws, sessionId, runnerId };
+      lastSpawnRef.current = { ws, sessionId, runnerId, shellId };
       shellIdRef.current = null;
 
       const cols = term.cols || 80;
       const rows = term.rows || 24;
-      ws.send(JSON.stringify({ type: "shell:spawn", runnerId, sessionId, cwd, cols, rows }));
+      ws.send(JSON.stringify({ type: "shell:spawn", shellId, runnerId, sessionId, cwd, cols, rows }));
     }
 
     const onData = term.onData((data) => {
@@ -220,7 +223,7 @@ export default function ShellTerminal({ ws, cwd, runnerId, sessionId, open, onCl
       onResize.dispose();
       ws.removeEventListener("message", onMessage);
     };
-  }, [ws, wsReady, cwd, runnerId, sessionId]);
+  }, [ws, wsReady, cwd, runnerId, sessionId, shellId]);
 
   const handleToolbarKey = (data: string) => {
     termRef.current?.focus();

@@ -135,6 +135,9 @@ func (c *Client) connect() error {
 	if err := c.sendTaskStatus(); err != nil {
 		logInfof("warning: failed to send task status: %v", err)
 	}
+	if err := c.sendShellSync(); err != nil {
+		logInfof("warning: failed to send shell sync: %v", err)
+	}
 
 	go c.heartbeatLoop()
 
@@ -215,6 +218,15 @@ func (c *Client) sendTaskStatus() error {
 	}
 
 	msg, err := NewEvent("task.status", map[string]any{"tasks": statuses})
+	if err != nil {
+		return err
+	}
+	return c.Send(msg)
+}
+
+func (c *Client) sendShellSync() error {
+	shells := c.handler.taskManager.ListBusyShells()
+	msg, err := NewEvent("shell.sync", map[string]any{"shells": shells})
 	if err != nil {
 		return err
 	}

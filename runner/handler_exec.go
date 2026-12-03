@@ -291,6 +291,9 @@ func (h *Handler) handleShellSpawn(msg *Message) {
 				"exitCode": exitCode,
 			})
 		},
+		OnShellStatusChange: func(status ShellStatusUpdate) {
+			h.sendEvent("shell.status", status)
+		},
 	})
 
 	if err != nil {

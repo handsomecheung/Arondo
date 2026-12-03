@@ -16,6 +16,7 @@ export interface SseEvent {
     | "project_deleted"
     | "shell_output"
     | "shell_exit"
+    | "shell_status"
     | "gen_updated";
   payload: any;
 }

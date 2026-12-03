@@ -26,28 +26,33 @@ type TaskInfo struct {
 }
 
 type task struct {
-	id                string
-	cmd               *exec.Cmd
-	ptyFile           *os.File
-	buffer            []byte
-	done              bool
-	exitCode          int
-	mu                sync.Mutex
-	onData            func([]byte)
-	onExit            func(int)
-	isShell           bool
-	isRestarting      bool
-	detectInputWait   bool
-	waitingForInput   bool
-	startTime         time.Time
-	lastOutputTime    time.Time
-	lastInputTime     time.Time
-	onInputWaitChange func(bool)
-	procDoneC         chan struct{}
-	exitDoneC         chan struct{}
-	retained          bool
-	exiting           bool
-	lastActivityInput time.Time
+	id                  string
+	cmd                 *exec.Cmd
+	ptyFile             *os.File
+	workDir             string
+	buffer              []byte
+	done                bool
+	exitCode            int
+	mu                  sync.Mutex
+	onData              func([]byte)
+	onExit              func(int)
+	isShell             bool
+	isRestarting        bool
+	detectInputWait     bool
+	waitingForInput     bool
+	startTime           time.Time
+	lastOutputTime      time.Time
+	lastInputTime       time.Time
+	onInputWaitChange   func(bool)
+	shellBusy           bool
+	shellCommand        string
+	shellBusySince      int64
+	onShellStatusChange func(ShellStatusUpdate)
+	procDoneC           chan struct{}
+	exitDoneC           chan struct{}
+	retained            bool
+	exiting             bool
+	lastActivityInput   time.Time
 }
 
 type TaskManager struct {
@@ -65,17 +70,18 @@ func NewTaskManager() *TaskManager {
 }
 
 type SpawnOptions struct {
-	TaskID            string
-	Command           string
-	Args              []string
-	WorkDir           string
-	Env               []string
-	Cols              uint16
-	Rows              uint16
-	IsShell           bool
-	OnData            func(data []byte)
-	OnExit            func(exitCode int)
-	OnInputWaitChange func(waiting bool)
+	TaskID              string
+	Command             string
+	Args                []string
+	WorkDir             string
+	Env                 []string
+	Cols                uint16
+	Rows                uint16
+	IsShell             bool
+	OnData              func(data []byte)
+	OnExit              func(exitCode int)
+	OnInputWaitChange   func(waiting bool)
+	OnShellStatusChange func(ShellStatusUpdate)
 }
 
 type SpawnPipedOptions struct {
@@ -114,14 +120,16 @@ func (tm *TaskManager) Spawn(opts SpawnOptions) (int, error) {
 		cmd.Env = os.Environ()
 	}
 	t := &task{
-		id:                opts.TaskID,
-		cmd:               cmd,
-		onData:            opts.OnData,
-		onExit:            opts.OnExit,
-		isShell:           opts.IsShell,
-		detectInputWait:   opts.OnInputWaitChange != nil,
-		onInputWaitChange: opts.OnInputWaitChange,
-		procDoneC:         make(chan struct{}),
+		id:                  opts.TaskID,
+		cmd:                 cmd,
+		workDir:             opts.WorkDir,
+		onData:              opts.OnData,
+		onExit:              opts.OnExit,
+		isShell:             opts.IsShell,
+		detectInputWait:     opts.OnInputWaitChange != nil,
+		onInputWaitChange:   opts.OnInputWaitChange,
+		onShellStatusChange: opts.OnShellStatusChange,
+		procDoneC:           make(chan struct{}),
 	}
 	tm.tasks[opts.TaskID] = t
 	tm.mu.Unlock()
@@ -308,6 +316,9 @@ func (tm *TaskManager) launchProcess(t *task, cols, rows uint16) error {
 
 		t.mu.Lock()
 		t.done = true
+		t.shellBusy = false
+		t.shellCommand = ""
+		t.shellBusySince = 0
 		t.exitCode = exitCode
 		isRestarting := t.isRestarting
 		onExit := t.onExit
@@ -475,12 +486,18 @@ func (tm *TaskManager) monitorInputWait() {
 		for _, t := range tasks {
 			t.mu.Lock()
 			detect := t.detectInputWait && !t.done && t.cmd != nil && t.cmd.Process != nil
+			detectShell := t.isShell && !t.done && t.cmd != nil && t.cmd.Process != nil &&
+				t.onShellStatusChange != nil && (t.startTime.IsZero() || time.Since(t.startTime) >= shellIdleGrace)
 			pid := 0
+			shellPath := ""
 			var bufferTail []byte
 			lastOutput := t.lastOutputTime
 			lastInput := t.lastInputTime
-			if detect {
+			if detect || detectShell {
 				pid = t.cmd.Process.Pid
+				shellPath = t.cmd.Path
+			}
+			if detect {
 				if len(t.buffer) > 0 {
 					tailLen := 1024
 					if len(t.buffer) < tailLen {
@@ -499,6 +516,43 @@ func (tm *TaskManager) monitorInputWait() {
 					waiting = true
 				}
 				tm.setInputWaiting(t, waiting)
+			}
+			if detectShell {
+				idle, cmdName := inspectShellProcess(pid, shellPath)
+				busy := !idle
+				var update *ShellStatusUpdate
+				var callback func(ShellStatusUpdate)
+				t.mu.Lock()
+				if !t.done && t.cmd != nil && t.cmd.Process != nil && t.cmd.Process.Pid == pid {
+					busySince := int64(0)
+					if busy {
+						if t.shellBusy && t.shellBusySince > 0 {
+							busySince = t.shellBusySince
+						} else {
+							busySince = time.Now().UnixMilli()
+						}
+					} else {
+						cmdName = ""
+					}
+					if busy != t.shellBusy || (busy && cmdName != t.shellCommand) {
+						t.shellBusy = busy
+						t.shellCommand = cmdName
+						t.shellBusySince = busySince
+						callback = t.onShellStatusChange
+						update = &ShellStatusUpdate{
+							TaskID:    t.id,
+							PID:       pid,
+							WorkDir:   t.workDir,
+							Busy:      busy,
+							Command:   cmdName,
+							BusySince: busySince,
+						}
+					}
+				}
+				t.mu.Unlock()
+				if callback != nil && update != nil {
+					callback(*update)
+				}
 			}
 		}
 	}

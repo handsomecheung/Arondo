@@ -8,6 +8,7 @@ import {
   getSession,
   getSessionLog,
   getSessions,
+  getProjects,
   updateMessage,
   getMessages,
   getRunningSessionScriptRuns,
@@ -109,6 +110,19 @@ export interface TaskContext {
   runnerLost?: boolean;
 }
 
+export interface BusyShellInfo {
+  taskId: string;
+  runnerId: string;
+  pid?: number;
+  workDir?: string;
+  command?: string;
+  busySince: number;
+  sessionId?: string;
+  projectId?: string;
+  tokenUuid?: string;
+  automation?: boolean;
+}
+
 interface PendingRequest {
   runnerId: string;
   resolve: (value: any) => void;
@@ -128,6 +142,9 @@ interface MessageEnvelope {
 class RunnerManager {
   private runners = new Map<string, RunnerConnection>();
   private tasks = new Map<string, TaskContext>();
+  private busyShells = new Map<string, BusyShellInfo>();
+  private shellMeta = new Map<string, { runnerId: string; sessionId?: string; workDir?: string }>();
+  private shellStatusSeq = new Map<string, number>();
   private ptyKeyToTaskId = new Map<string, string>();
   private pending = new Map<string, PendingRequest>();
   private execOutputWrites = new Map<string, Promise<void>>();
@@ -535,6 +552,7 @@ class RunnerManager {
           console.log(`[runner-manager] task ${ctx.taskId} is waiting for runner ${runnerId} to reconnect`);
         }
       }
+      this.clearBusyShellsForRunner(runnerId);
     }
   }
 
@@ -953,6 +971,37 @@ class RunnerManager {
     return Array.from(this.tasks.values());
   }
 
+  getBusyShells(): BusyShellInfo[] {
+    return Array.from(this.busyShells.values());
+  }
+
+  registerShellMeta(
+    shellId: string,
+    meta: { runnerId: string; sessionId?: string; workDir?: string },
+  ): void {
+    this.shellMeta.set(shellId, meta);
+  }
+
+  getRunnerForShell(shellId: string): string | undefined {
+    return this.busyShells.get(shellId)?.runnerId || this.shellMeta.get(shellId)?.runnerId;
+  }
+
+  async killShell(taskId: string): Promise<boolean> {
+    const runnerId = this.getRunnerForShell(taskId);
+    if (!runnerId) return false;
+    const resolvedRunnerId = this.resolveRunnerId(runnerId);
+    if (!resolvedRunnerId) return false;
+    try {
+      await this.sendRequest(resolvedRunnerId, "exec.cancel", {
+        taskId,
+        signal: "SIGTERM",
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   getTaskIdByPtyKey(sessionId: string, messageId: string): string | undefined {
     const taskId = this.ptyKeyToTaskId.get(`${sessionId}:${messageId}`);
     if (!taskId) {
@@ -1332,6 +1381,16 @@ class RunnerManager {
       case "shell.exit":
         this.onShellExit(runnerId, msg.payload);
         break;
+      case "shell.status":
+        this.onShellStatus(runnerId, msg.payload).catch((err) => {
+          console.error("[runner-manager] onShellStatus error:", err);
+        });
+        break;
+      case "shell.sync":
+        this.onShellSync(runnerId, msg.payload).catch((err) => {
+          console.error("[runner-manager] onShellSync error:", err);
+        });
+        break;
       case "pong":
         break;
       case "task.status":
@@ -1609,6 +1668,19 @@ class RunnerManager {
     taskId: string;
     exitCode: number;
   }): void {
+    this.shellMeta.delete(payload.taskId);
+    this.shellStatusSeq.set(payload.taskId, (this.shellStatusSeq.get(payload.taskId) ?? 0) + 1);
+    const removed = this.busyShells.delete(payload.taskId);
+    if (removed) {
+      eventBus.publish({
+        type: "shell_status",
+        payload: {
+          taskId: payload.taskId,
+          runnerId,
+          busy: false,
+        },
+      });
+    }
     eventBus.publish({
       type: "shell_exit",
       payload: {
@@ -1617,6 +1689,162 @@ class RunnerManager {
         code: payload.exitCode,
       },
     });
+  }
+
+  private clearBusyShellsForRunner(runnerId: string): void {
+    for (const [taskId, shell] of this.busyShells) {
+      if (shell.runnerId !== runnerId) continue;
+      this.shellStatusSeq.set(taskId, (this.shellStatusSeq.get(taskId) ?? 0) + 1);
+      this.busyShells.delete(taskId);
+      eventBus.publish({
+        type: "shell_status",
+        payload: {
+          taskId,
+          runnerId,
+          busy: false,
+        },
+      });
+    }
+  }
+
+  private async resolveShellScope(
+    runnerId: string,
+    taskId: string,
+    workDir?: string,
+  ): Promise<{
+    workDir?: string;
+    sessionId?: string;
+    projectId?: string;
+    tokenUuid?: string;
+    automation?: boolean;
+  }> {
+    const meta = this.shellMeta.get(taskId);
+    const resolvedWorkDir = workDir || meta?.workDir;
+    let sessionId = meta?.sessionId;
+    if (!sessionId && taskId.startsWith("shell-")) {
+      const candidate = taskId.slice("shell-".length);
+      const session = await getSession(candidate);
+      if (session) {
+        sessionId = session.id;
+      }
+    }
+    if (sessionId) {
+      const session = await getSession(sessionId);
+      if (session) {
+        return {
+          workDir: resolvedWorkDir || session.repoPath,
+          sessionId: session.id,
+          projectId: session.projectId,
+          tokenUuid: session.tokenUuid,
+          automation: session.automation === true,
+        };
+      }
+    }
+    if (resolvedWorkDir) {
+      const projects = await getProjects();
+      let bestProject: (typeof projects)[number] | undefined;
+      for (const project of projects) {
+        if (project.runnerId !== runnerId) continue;
+        if (
+          resolvedWorkDir === project.repoPath ||
+          resolvedWorkDir.startsWith(project.repoPath + "/")
+        ) {
+          if (!bestProject || project.repoPath.length > bestProject.repoPath.length) {
+            bestProject = project;
+          }
+        }
+      }
+      if (bestProject) {
+        return {
+          workDir: resolvedWorkDir,
+          projectId: bestProject.id,
+        };
+      }
+    }
+    return { workDir: resolvedWorkDir };
+  }
+
+  private async onShellStatus(
+    runnerId: string,
+    payload: {
+      taskId: string;
+      pid?: number;
+      workDir?: string;
+      busy: boolean;
+      command?: string;
+      busySince?: number;
+    },
+  ): Promise<void> {
+    if (!payload?.taskId) return;
+    const seq = (this.shellStatusSeq.get(payload.taskId) ?? 0) + 1;
+    this.shellStatusSeq.set(payload.taskId, seq);
+
+    if (!payload.busy) {
+      if (this.busyShells.delete(payload.taskId)) {
+        eventBus.publish({
+          type: "shell_status",
+          payload: {
+            taskId: payload.taskId,
+            runnerId,
+            busy: false,
+          },
+        });
+      }
+      return;
+    }
+
+    const scope = await this.resolveShellScope(runnerId, payload.taskId, payload.workDir);
+    if (this.shellStatusSeq.get(payload.taskId) !== seq || !this.runners.has(runnerId)) {
+      return;
+    }
+    const info: BusyShellInfo = {
+      taskId: payload.taskId,
+      runnerId,
+      pid: payload.pid,
+      workDir: scope.workDir,
+      command: payload.command,
+      busySince: payload.busySince || Date.now(),
+      sessionId: scope.sessionId,
+      projectId: scope.projectId,
+      tokenUuid: scope.tokenUuid,
+      automation: scope.automation,
+    };
+    this.busyShells.set(payload.taskId, info);
+    eventBus.publish({
+      type: "shell_status",
+      payload: { ...info, busy: true },
+    });
+  }
+
+  private async onShellSync(
+    runnerId: string,
+    payload: {
+      shells: Array<{
+        taskId: string;
+        pid?: number;
+        workDir?: string;
+        busy?: boolean;
+        command?: string;
+        busySince?: number;
+      }>;
+    },
+  ): Promise<void> {
+    const incoming = Array.isArray(payload?.shells) ? payload.shells : [];
+    const incomingIds = new Set(incoming.map((s) => s.taskId).filter(Boolean));
+    for (const [taskId, shell] of this.busyShells) {
+      if (shell.runnerId === runnerId && !incomingIds.has(taskId)) {
+        this.shellStatusSeq.set(taskId, (this.shellStatusSeq.get(taskId) ?? 0) + 1);
+        this.busyShells.delete(taskId);
+        eventBus.publish({
+          type: "shell_status",
+          payload: { taskId, runnerId, busy: false },
+        });
+      }
+    }
+    for (const shell of incoming) {
+      if (!shell?.taskId) continue;
+      await this.onShellStatus(runnerId, { ...shell, busy: true });
+    }
   }
 
   private async correctLostAgentTask(ctx: TaskContext, exitCode: number): Promise<void> {

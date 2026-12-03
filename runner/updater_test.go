@@ -472,3 +472,72 @@ func TestUpdateGateWaitsForNonShellTaskWhileIdleShellOpen(t *testing.T) {
 	}
 	waitForTaskActivity(t, &tm.activity)
 }
+
+func TestMonitorReportsShellBusyTransitionsAndCommand(t *testing.T) {
+	tm := NewTaskManager()
+	updates := make(chan ShellStatusUpdate, 8)
+	workDir := t.TempDir()
+	_, err := tm.Spawn(SpawnOptions{
+		TaskID:  "shell-monitor",
+		Command: "bash",
+		Args:    []string{"--norc", "--noprofile"},
+		WorkDir: workDir,
+		IsShell: true,
+		OnShellStatusChange: func(status ShellStatusUpdate) {
+			updates <- status
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = tm.Kill("shell-monitor", syscall.SIGKILL)
+		waitForTaskActivity(t, &tm.activity)
+	}()
+
+	time.Sleep(shellIdleGrace + 150*time.Millisecond)
+	if len(tm.ListBusyShells()) != 0 {
+		t.Fatalf("expected no busy shells initially, got %+v", tm.ListBusyShells())
+	}
+
+	if err := tm.WritePTY("shell-monitor", []byte("sleep 30\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	var busyUpdate ShellStatusUpdate
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case u := <-updates:
+			if u.Busy && strings.Contains(u.Command, "sleep") {
+				busyUpdate = u
+				goto gotBusy
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for busy shell status update")
+		}
+	}
+gotBusy:
+	if busyUpdate.WorkDir != workDir || busyUpdate.BusySince <= 0 {
+		t.Fatalf("unexpected busy update: %+v", busyUpdate)
+	}
+	listed := tm.ListBusyShells()
+	if len(listed) != 1 || listed[0].TaskID != "shell-monitor" || !strings.Contains(listed[0].Command, "sleep") {
+		t.Fatalf("ListBusyShells() = %+v", listed)
+	}
+
+	if err := tm.WritePTY("shell-monitor", []byte{3}); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.After(5 * time.Second)
+	for {
+		select {
+		case u := <-updates:
+			if !u.Busy {
+				return
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for shell to return to idle")
+		}
+	}
+}
