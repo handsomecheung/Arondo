@@ -277,6 +277,7 @@ func (h *Handler) handleShellSpawn(msg *Message) {
 		WorkDir: req.WorkDir,
 		Cols:    req.Cols,
 		Rows:    req.Rows,
+		IsShell: true,
 		OnData: func(data []byte) {
 			h.sendStream("shell.output", map[string]string{
 				"taskId":   req.TaskID,

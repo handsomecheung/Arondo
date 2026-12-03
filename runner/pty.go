@@ -17,6 +17,7 @@ import (
 )
 
 const maxBufferSize = 100 * 1024 // 100KB scrollback
+const shellIdleGrace = 500 * time.Millisecond
 
 type TaskInfo struct {
 	ID       string
@@ -34,13 +35,19 @@ type task struct {
 	mu                sync.Mutex
 	onData            func([]byte)
 	onExit            func(int)
+	isShell           bool
 	isRestarting      bool
 	detectInputWait   bool
 	waitingForInput   bool
+	startTime         time.Time
 	lastOutputTime    time.Time
 	lastInputTime     time.Time
 	onInputWaitChange func(bool)
 	procDoneC         chan struct{}
+	exitDoneC         chan struct{}
+	retained          bool
+	exiting           bool
+	lastActivityInput time.Time
 }
 
 type TaskManager struct {
@@ -65,6 +72,7 @@ type SpawnOptions struct {
 	Env               []string
 	Cols              uint16
 	Rows              uint16
+	IsShell           bool
 	OnData            func(data []byte)
 	OnExit            func(exitCode int)
 	OnInputWaitChange func(waiting bool)
@@ -110,6 +118,7 @@ func (tm *TaskManager) Spawn(opts SpawnOptions) (int, error) {
 		cmd:               cmd,
 		onData:            opts.OnData,
 		onExit:            opts.OnExit,
+		isShell:           opts.IsShell,
 		detectInputWait:   opts.OnInputWaitChange != nil,
 		onInputWaitChange: opts.OnInputWaitChange,
 		procDoneC:         make(chan struct{}),
@@ -251,10 +260,18 @@ func (tm *TaskManager) launchProcess(t *task, cols, rows uint16) error {
 
 	// Capture per-launch values so the goroutine is not affected by future restarts.
 	procDoneC := t.procDoneC
+	exitDoneC := make(chan struct{})
+	t.mu.Lock()
+	t.startTime = time.Now()
+	t.exitDoneC = exitDoneC
+	t.mu.Unlock()
 
-	tm.activity.retainProcess()
+	tm.activity.retainTask(t)
 	go func() {
-		defer tm.activity.end()
+		defer func() {
+			close(exitDoneC)
+			tm.activity.releaseTask(t)
+		}()
 		buf := make([]byte, 4096)
 		for {
 			n, err := ptmx.Read(buf)
@@ -295,6 +312,7 @@ func (tm *TaskManager) launchProcess(t *task, cols, rows uint16) error {
 		isRestarting := t.isRestarting
 		onExit := t.onExit
 		t.mu.Unlock()
+		tm.activity.markTaskExiting(t)
 
 		ptmx.Close()
 
@@ -413,6 +431,7 @@ func (tm *TaskManager) WritePTY(taskID string, data []byte) error {
 	t.mu.Lock()
 	t.lastInputTime = time.Now()
 	t.mu.Unlock()
+	tm.activity.recordInput(t)
 	_, err := t.ptyFile.Write(data)
 	if err == nil && containsLineBreak(data) {
 		tm.setInputWaiting(t, false)

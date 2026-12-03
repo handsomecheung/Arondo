@@ -114,7 +114,7 @@ func TestApplyRunnerUpdateRestoresBinaryOnExecFailure(t *testing.T) {
 	args := []string{executable, "--token", "token with spaces"}
 	env := []string{"CHECK=preserved"}
 	execError := errors.New("exec failed")
-	err := prepared.apply(args, env, func(gotPath string, gotArgs, gotEnv []string) error {
+	err := prepared.apply(args, env, nil, func(gotPath string, gotArgs, gotEnv []string) error {
 		if gotPath != executable || !reflect.DeepEqual(args, gotArgs) || !reflect.DeepEqual(env, gotEnv) {
 			t.Fatal("exec did not preserve path, arguments, and environment")
 		}
@@ -154,7 +154,7 @@ func TestApplyRunnerUpdateSerializesSharedExecutable(t *testing.T) {
 	prepared := &preparedUpdate{version: testUpdateVersion, executable: executable, path: newPath}
 	executed := false
 	execProcess := func(string, []string, []string) error { executed = true; return nil }
-	if err := prepared.apply([]string{executable}, nil, execProcess); !errors.Is(err, errUpdateBusy) {
+	if err := prepared.apply([]string{executable}, nil, nil, execProcess); !errors.Is(err, errUpdateBusy) {
 		t.Fatalf("expected busy update lock, got %v", err)
 	}
 	old, _ := os.ReadFile(executable)
@@ -164,7 +164,7 @@ func TestApplyRunnerUpdateSerializesSharedExecutable(t *testing.T) {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
 		t.Fatal(err)
 	}
-	if err := prepared.apply([]string{executable}, nil, execProcess); err != nil {
+	if err := prepared.apply([]string{executable}, nil, nil, execProcess); err != nil {
 		t.Fatal(err)
 	}
 	backup, _ := os.ReadFile(executable + ".previous")
@@ -263,6 +263,212 @@ func TestUpdateGateWaitsThroughRestartGap(t *testing.T) {
 	}
 	if err := tm.Kill("restart", syscall.SIGKILL); err != nil {
 		t.Fatal(err)
+	}
+	waitForTaskActivity(t, &tm.activity)
+}
+
+func waitForTryBeginUpdate(t *testing.T, tm *TaskManager) []*task {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if shells, ok := tm.tryBeginUpdate(); ok {
+			return shells
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatal("timed out waiting for tryBeginUpdate to allow update")
+	return nil
+}
+
+func TestApplyRunnerUpdateRunsBeforeExecHookOnlyWhenApplying(t *testing.T) {
+	directory := t.TempDir()
+	executable := filepath.Join(directory, "runner")
+	newPath := filepath.Join(directory, "downloaded")
+	for name, contents := range map[string]string{executable: "old", newPath: "new"} {
+		if err := os.WriteFile(name, []byte(contents), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock, err := os.OpenFile(executable+".update.lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	prepared := &preparedUpdate{version: testUpdateVersion, executable: executable, path: newPath}
+	beforeExecCalls := 0
+	execCalls := 0
+	err = prepared.apply([]string{executable}, nil, func() { beforeExecCalls++ }, func(string, []string, []string) error {
+		execCalls++
+		return nil
+	})
+	if !errors.Is(err, errUpdateBusy) || beforeExecCalls != 0 || execCalls != 0 {
+		t.Fatalf("unexpected busy result: err=%v beforeExec=%d exec=%d", err, beforeExecCalls, execCalls)
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	err = prepared.apply([]string{executable}, nil, func() { order = append(order, "beforeExec") }, func(string, []string, []string) error {
+		order = append(order, "exec")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(order, []string{"beforeExec", "exec"}) {
+		t.Fatalf("call order = %v, want [beforeExec exec]", order)
+	}
+}
+
+func TestUpdateGateAllowsIdleShellAndClosesItBeforeExec(t *testing.T) {
+	tm := NewTaskManager()
+	exited := make(chan int, 1)
+	_, err := tm.Spawn(SpawnOptions{
+		TaskID:  "shell-idle",
+		Command: "bash",
+		Args:    []string{"--norc", "--noprofile"},
+		IsShell: true,
+		OnExit:  func(code int) { exited <- code },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	idleShells := waitForTryBeginUpdate(t, tm)
+	if len(idleShells) != 1 || idleShells[0].id != "shell-idle" {
+		t.Fatalf("idleShells = %+v, want [shell-idle]", idleShells)
+	}
+
+	tm.closeIdleShells(idleShells)
+	tm.activity.finishUpdate()
+
+	select {
+	case <-exited:
+	case <-time.After(3 * time.Second):
+		t.Fatal("idle shell OnExit did not fire")
+	}
+	waitForTaskActivity(t, &tm.activity)
+}
+
+func TestUpdateGateBlocksBusyShellAndNonShellTasks(t *testing.T) {
+	cases := []struct {
+		name    string
+		isShell bool
+		args    []string
+		input   string
+	}{
+		{
+			name:    "foreground-command",
+			isShell: true,
+			args:    []string{"--norc", "--noprofile"},
+			input:   "sleep 30\n",
+		},
+		{
+			name:    "background-command",
+			isShell: true,
+			args:    []string{"--norc", "--noprofile"},
+			input:   "sleep 30 &\n",
+		},
+		{
+			name:    "exec-replaced-shell",
+			isShell: true,
+			args:    []string{"--norc", "--noprofile"},
+			input:   "exec sleep 30\n",
+		},
+		{
+			name:    "non-shell-waiting-for-input",
+			isShell: false,
+			args:    []string{"--norc", "--noprofile", "-c", "read line"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tm := NewTaskManager()
+			_, err := tm.Spawn(SpawnOptions{
+				TaskID:  "busy-task",
+				Command: "bash",
+				Args:    tc.args,
+				IsShell: tc.isShell,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				_ = tm.Kill("busy-task", syscall.SIGKILL)
+				waitForTaskActivity(t, &tm.activity)
+			}()
+
+			if tc.input != "" {
+				time.Sleep(100 * time.Millisecond)
+				if err := tm.WritePTY("busy-task", []byte(tc.input)); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Wait past shellIdleGrace so only actual process activity can block the gate.
+			time.Sleep(shellIdleGrace + 150*time.Millisecond)
+			if shells, ok := tm.tryBeginUpdate(); ok {
+				tm.activity.finishUpdate()
+				t.Fatalf("tryBeginUpdate succeeded unexpectedly with %d shells", len(shells))
+			}
+		})
+	}
+}
+
+func TestUpdateGateWaitsForNonShellTaskWhileIdleShellOpen(t *testing.T) {
+	tm := NewTaskManager()
+	shellExited := make(chan int, 1)
+	_, err := tm.Spawn(SpawnOptions{
+		TaskID:  "shell-idle",
+		Command: "bash",
+		Args:    []string{"--norc", "--noprofile"},
+		IsShell: true,
+		OnExit:  func(code int) { shellExited <- code },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scriptExited := make(chan int, 1)
+	_, err = tm.Spawn(SpawnOptions{
+		TaskID:  "script-running",
+		Command: "bash",
+		Args:    []string{"--norc", "--noprofile", "-c", "sleep 30"},
+		IsShell: false,
+		OnExit:  func(code int) { scriptExited <- code },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	time.Sleep(shellIdleGrace + 150*time.Millisecond)
+	if _, ok := tm.tryBeginUpdate(); ok {
+		tm.activity.finishUpdate()
+		t.Fatal("tryBeginUpdate succeeded while non-shell script was still running")
+	}
+
+	if err := tm.Kill("script-running", syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-scriptExited:
+	case <-time.After(3 * time.Second):
+		t.Fatal("script task did not exit")
+	}
+
+	idleShells := waitForTryBeginUpdate(t, tm)
+	if len(idleShells) != 1 || idleShells[0].id != "shell-idle" {
+		t.Fatalf("idleShells = %+v, want [shell-idle]", idleShells)
+	}
+	tm.closeIdleShells(idleShells)
+	tm.activity.finishUpdate()
+	select {
+	case <-shellExited:
+	case <-time.After(3 * time.Second):
+		t.Fatal("idle shell did not exit")
 	}
 	waitForTaskActivity(t, &tm.activity)
 }

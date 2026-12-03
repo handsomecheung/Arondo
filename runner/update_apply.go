@@ -10,7 +10,7 @@ import (
 
 var errUpdateBusy = errors.New("another process is updating this runner binary")
 
-func (p *preparedUpdate) apply(args, env []string, execProcess func(string, []string, []string) error) error {
+func (p *preparedUpdate) apply(args, env []string, beforeExec func(), execProcess func(string, []string, []string) error) error {
 	lock, err := os.OpenFile(p.executable+".update.lock", os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return err
@@ -47,6 +47,9 @@ func (p *preparedUpdate) apply(args, env []string, execProcess func(string, []st
 		return fmt.Errorf("replace runner: %w", err)
 	}
 	logInfof("[updater] switching to runner %s; backup saved at %s", p.version, previous)
+	if beforeExec != nil {
+		beforeExec()
+	}
 	if err := execProcess(p.executable, args, env); err != nil {
 		if restoreErr := os.Rename(previous, p.executable); restoreErr != nil {
 			return fmt.Errorf("exec failed: %v; restoring old binary failed: %w (backup: %s)", err, restoreErr, previous)

@@ -34,11 +34,17 @@ func runRunner(client *Client, sigCh <-chan os.Signal) {
 			return
 		case pending = <-updater.ready:
 		case <-ticker.C:
-			if pending == nil || updater.ctx.Err() != nil || !client.handler.taskManager.activity.tryBeginUpdate() {
+			if pending == nil || updater.ctx.Err() != nil {
+				continue
+			}
+			idleShells, ok := client.handler.taskManager.tryBeginUpdate()
+			if !ok {
 				continue
 			}
 			// Keep the current connection alive if exec fails. Go sockets close on exec.
-			err := pending.apply(os.Args, os.Environ(), syscall.Exec)
+			err := pending.apply(os.Args, os.Environ(), func() {
+				client.handler.taskManager.closeIdleShells(idleShells)
+			}, syscall.Exec)
 			client.handler.taskManager.activity.finishUpdate()
 			if errors.Is(err, errUpdateBusy) {
 				continue
