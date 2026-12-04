@@ -73,8 +73,9 @@ export type TodoTriggerKind = "manual" | "codebaseReady" | "afterSession" | "quo
 export interface TodoTrigger {
   kind: TodoTriggerKind;
   timestamp?: number; // "at" only
-  agentType?: string; // "quotaAvailable" only
-  agyQuotaGroup?: "gemini" | "other"; // agy "quotaAvailable" only
+  agentType?: string; // "quotaAvailable" / "quotaRetry" only
+  agyQuotaGroup?: "gemini" | "other"; // agy "quotaAvailable" / "quotaRetry" only
+  reason?: "quotaRetry"; // "at" only: the heartbeat auto-scheduled this after a quota error
 }
 
 export interface Project {

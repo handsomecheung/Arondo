@@ -165,6 +165,8 @@ test.describe('Heartbeat quota error handling tests', () => {
       expect(todo.type).toBe('user-todo');
       expect(todo.todoStatus).toBe('pending');
       expect(todo.todoTrigger?.kind).toBe('at');
+      expect(todo.todoTrigger?.reason).toBe('quotaRetry');
+      expect(todo.todoTrigger?.agentType).toBe('claude');
       expect(todo.content).toBe('Write a parser function');
 
       // Scheduled time should be resetTime + 5 minutes

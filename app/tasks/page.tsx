@@ -24,6 +24,8 @@ interface Session {
   status: SessionStatus;
   prompt: string;
   agentType: string;
+  model?: string;
+  runnerId: string;
   repoPath: string;
   projectId: string;
   automation?: boolean;
@@ -138,6 +140,7 @@ export default function TasksPage() {
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [runnerAgentMap, setRunnerAgentMap] = useState<Map<string, string[]>>(new Map());
   const sessionsRef = useRef<Session[]>([]);
   const projectsRef = useRef<Project[]>([]);
   const runnerNamesRef = useRef<Map<string, string>>(new Map());
@@ -158,9 +161,10 @@ export default function TasksPage() {
       const serverTasks: ServerTask[] = await tasksRes.json();
       const sessions: Session[] = await sessionsRes.json();
       const projectsList: Project[] = await projectsRes.json();
-      const runnersList: { id: string; name?: string }[] = runnersRes && runnersRes.ok ? await runnersRes.json() : [];
+      const runnersList: { id: string; name?: string; agents?: string[] }[] = runnersRes && runnersRes.ok ? await runnersRes.json() : [];
       const runnerNameMap = new Map(runnersList.map((r) => [r.id, r.name || r.id]));
       runnerNamesRef.current = runnerNameMap;
+      setRunnerAgentMap(new Map(runnersList.map((r) => [r.id, r.agents ?? []])));
       setProjects(projectsList);
       setSessions(sessions);
       const sessionMap = new Map(sessions.map((s) => [s.id, s]));
@@ -299,6 +303,25 @@ export default function TasksPage() {
       }
     },
     [loadTodoMessages],
+  );
+
+  const handleTodoSwitchAgent = useCallback(
+    async (sessionId: string, agentType: string, model?: string) => {
+      try {
+        const res = await fetch(`/api/sessions/${sessionId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ agentType, model: model ?? "" }),
+        });
+        if (res.ok) {
+          const updated = await res.json();
+          setSessions((prev) => prev.map((session) => (session.id === sessionId ? updated : session)));
+        }
+      } catch (err) {
+        console.error("Failed to switch agent:", err);
+      }
+    },
+    [],
   );
 
   useEffect(() => {
@@ -758,6 +781,8 @@ export default function TasksPage() {
 
   const renderTaskCard = (task: TaskItem, subtitle?: string) => {
     if (task.status === "todo") {
+      const session = sessions.find((item) => item.id === task.sessionId);
+      const runnerAgents = session ? runnerAgentMap.get(session.runnerId) ?? [] : [];
       return (
         <UserTodoMessageCard
           key={task.id}
@@ -767,6 +792,14 @@ export default function TasksPage() {
           onCancel={() => handleTodoTaskAction(task, { action: "cancel" })}
           onSendNow={() => handleTodoTaskAction(task, { action: "sendNow" })}
           onChangeTrigger={(trigger) => handleTodoTaskAction(task, { action: "changeTrigger", trigger })}
+          agentSwitch={session && runnerAgents.length > 0 ? {
+            runnerId: session.runnerId,
+            agentType: session.agentType,
+            selectedModel: session.model,
+            config: null,
+            isAgentAvailable: (command) => runnerAgents.includes(command),
+            onSelect: (agent, model) => handleTodoSwitchAgent(session.id, agent, model),
+          } : undefined}
         />
       );
     }

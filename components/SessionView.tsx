@@ -1160,6 +1160,14 @@ export default function SessionView({
                       onChangeTrigger={(trigger) => onChangeTodoTrigger(msg.id, trigger)}
                       userName={msg.userName}
                       userColor={msg.userColor}
+                      agentSwitch={selectedSession && hasAvailableAgents ? {
+                        runnerId: selectedSession.runnerId,
+                        agentType: selectedSession.agentType,
+                        selectedModel: selectedSession.model,
+                        config: agentModelsConfig,
+                        isAgentAvailable,
+                        onSelect: onSwitchAgent,
+                      } : undefined}
                     />
                   );
                 }

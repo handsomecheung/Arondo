@@ -220,6 +220,9 @@ async function processQuotaErrorSession(
     trigger: {
       kind: "at",
       timestamp: scheduledTimestamp,
+      reason: "quotaRetry",
+      agentType,
+      agyQuotaGroup,
     },
     tokenUuid: lastUserMsg.tokenUuid || session.tokenUuid,
   });

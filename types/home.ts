@@ -9,6 +9,7 @@ export interface TodoTrigger {
   timestamp?: number;
   agentType?: string;
   agyQuotaGroup?: "gemini" | "other";
+  reason?: "quotaRetry";
 }
 
 export interface Session {
