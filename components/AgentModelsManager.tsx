@@ -464,7 +464,7 @@ export default function AgentModelsManager({ initialConfig, onSaved, onCancel }:
             (k, v) => handleChange("opencodeFree", k, v),
             () => { setForm((prev) => ({ ...prev, opencodeFree: { defaultModel: "", availableModelsText: (DEFAULT_AGENT_MODELS.opencode.freeModels ?? []).join("\n") } })); },
             "",
-            "opencode/big-pickle\nopencode/beam-free",
+            "opencode/big-pickle\nopencode/hy4-flash-free",
             "opencode-free",
             false,
           )}

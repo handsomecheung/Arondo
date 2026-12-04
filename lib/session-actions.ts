@@ -108,6 +108,7 @@ export async function dispatchDetachedAgent(
     automodelLog: (text) => appendAutomodelLog(sessionId, runMessageId, text, session.tokenUuid),
     once: session.once,
     model: !agentType || agentType === session.agentType ? session.model : undefined,
+    freeModelsFirst: session.freeModelsFirst,
   });
 
   if (!resolved) return { ok: false, error: "No Auto Mode agent has available quota above 2%", status: 503 };
@@ -303,6 +304,7 @@ export async function dispatchFollowupMessage(
     autoagentLog: (text) => appendAutoagentLog(sessionId, systemMessageId, text, session.tokenUuid),
     automodelLog: (text) => appendAutomodelLog(sessionId, systemMessageId, text, session.tokenUuid),
     model: session.model,
+    freeModelsFirst: session.freeModelsFirst,
     previousRun: lastAgentRun ? {
       agentType: lastAgentRun.resolvedAgentType as ConcreteAgentType,
       model: lastAgentRun.resolvedModel,
@@ -454,7 +456,7 @@ export async function dispatchCreateSession(
   repoPath: string,
   agentType: string,
   prompt: string,
-  opts: { id?: string; name?: string; tokenUuid?: string; displayMessage?: string; noProject?: boolean; automation?: boolean; once?: boolean; cache?: "on" | "off"; files?: MessageFile[]; model?: string } = {},
+  opts: { id?: string; name?: string; tokenUuid?: string; displayMessage?: string; noProject?: boolean; automation?: boolean; once?: boolean; cache?: "on" | "off"; files?: MessageFile[]; model?: string; freeModelsFirst?: boolean } = {},
 ): Promise<ActionResult> {
   const taskStartedAt = Date.now();
   const trimmedPrompt = prompt.trim();
@@ -472,6 +474,7 @@ export async function dispatchCreateSession(
         name: opts.name?.trim() || deriveSessionName(displayMessage, repoPath),
         agentType,
         model: opts.model?.trim() || undefined,
+        freeModelsFirst: opts.freeModelsFirst ? true : undefined,
         repoPath,
         runnerId,
         tokenUuid: opts.tokenUuid,
@@ -544,6 +547,7 @@ export async function dispatchCreateSession(
       name: opts.name?.trim() || deriveSessionName(displayMessage, repoPath),
       agentType,
       model: opts.model?.trim() || undefined,
+      freeModelsFirst: opts.freeModelsFirst ? true : undefined,
       repoPath,
       runnerId,
       tokenUuid: opts.tokenUuid,
@@ -601,6 +605,7 @@ export async function dispatchCreateSession(
     automodelLog: (text) => appendAutomodelLog(sessionId, systemMessageId, text, opts.tokenUuid),
     once: opts.once,
     model: opts.model,
+    freeModelsFirst: opts.freeModelsFirst,
   });
   if (!resolved) return { ok: false, error: "No Auto Mode agent has available quota above 2%", status: 503 };
   const resolvedType = resolved.agentType;
@@ -621,6 +626,7 @@ export async function dispatchCreateSession(
     name: opts.name?.trim() || deriveSessionName(displayMessage, repoPath),
     agentType,
     model: opts.model?.trim() || undefined,
+    freeModelsFirst: opts.freeModelsFirst ? true : undefined,
     repoPath,
     runnerId,
     tokenUuid: opts.tokenUuid,

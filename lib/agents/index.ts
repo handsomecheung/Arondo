@@ -4,7 +4,7 @@ import { ClaudeCodeAgent } from "./claude";
 import { CodexAgent } from "./codex";
 import { OpencodeAgent } from "./opencode";
 import { PiAgent } from "./pi";
-import { getAgyQuotaGroupForModel, getConfiguredDefaultModel, getModelOptionsForAgent, isAgentQuotaExhausted, isModelAvailableForAgent, isOpencodeGoModel, selectAgent, type AgyQuotaGroup, type OpencodeQuotaRef } from "../autoagent";
+import { getAgyQuotaGroupForModel, getConfiguredDefaultModel, getModelOptionsForAgent, isAgentQuotaExhausted, isModelAvailableForAgent, isOpencodeGoModel, selectAgent, selectFreeOpencodeAgent, type AgyQuotaGroup, type OpencodeQuotaRef } from "../autoagent";
 import type { AgentModelsConfig } from "../agentModels";
 import { routeModel, type AutoModelEffort, type AutoModelOption } from "../llm/automodel";
 import { getAgentModelsConfig } from "../store";
@@ -66,6 +66,7 @@ interface ResolveAgentOptions {
   model?: string;
   previousRun?: Pick<ResolvedAgent, "agentType" | "model" | "effort">;
   context?: string;
+  freeModelsFirst?: boolean;
 }
 
 /**
@@ -90,6 +91,26 @@ export async function resolveAgentType(
   options: ResolveAgentOptions = {},
 ): Promise<ResolvedAgent | null> {
   const agentModels = await getAgentModelsConfig();
+  const freeModelsFirstEligible = agentType === "auto" || agentType === "opencode";
+  if (freeModelsFirstEligible && options.freeModelsFirst) {
+    const freeSelected = await selectFreeOpencodeAgent(
+      runnerAgentBinaries,
+      agentModels,
+      options.opencodeQuotaRef,
+    );
+    if (freeSelected) {
+      await options.autoagentLog?.([
+        "## Free models first",
+        JSON.stringify({
+          model: freeSelected.model,
+          modelOptions: freeSelected.modelOptions?.map((option) => option.model),
+        }, null, 2),
+        "",
+      ].join("\n"));
+      return routeSelectedAgent(freeSelected, options, agentType === "auto" ? !options.once : true, agentModels);
+    }
+    await options.autoagentLog?.(`[autoagent] Free models first unavailable (opencode installed: ${runnerAgentBinaries.includes("opencode")}). Falling back to normal selection.\n`);
+  }
   if (agentType !== "auto") {
     const concrete = agentType as ConcreteAgentType;
     const rawExplicitModel = options.model?.trim();

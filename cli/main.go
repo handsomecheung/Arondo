@@ -44,6 +44,7 @@ Options:
   --resume                     Resume the most recently updated session for the runner and repository path
   --confirmation <value>       Resolve a needs-confirmation response: auto, draft, or force
   --agent <type>               auto, antigravity, claude, codex, opencode, pi, or decision (default: auto)
+  --free-first                 New sessions only: prefer OpenCode free models
   --poll-interval <seconds>    Seconds between status polls (default: 3)
   --timeout <seconds>          Maximum seconds to wait for completion (default: 600)
   --output <format>            Output format: plain, json, or html (default: plain)
@@ -66,7 +67,7 @@ Run cli/arondo-cli <command> --help for command options.`
 type arguments struct {
 	server, token, runnerID, runnerName, repoPath, sessionID, agentType, prompt, output, confirmation, cache string
 	pollInterval, timeout                                                                                    float64
-	noProject, automation, resume, once                                                                      bool
+	noProject, automation, resume, once, freeModelsFirst                                                     bool
 }
 
 type apiError struct {
@@ -158,6 +159,9 @@ func parseArgs(argv []string, config cliConfig) (arguments, error) {
 		case "--resume":
 			args.resume = true
 			continue
+		case "--free-first":
+			args.freeModelsFirst = true
+			continue
 		}
 
 		name, value, inline := strings.Cut(option, "=")
@@ -218,6 +222,9 @@ func parseArgs(argv []string, config cliConfig) (arguments, error) {
 	}
 	if args.resume && args.sessionID != "" {
 		return arguments{}, errors.New("--resume cannot be used with --session-id")
+	}
+	if args.freeModelsFirst && (args.resume || args.sessionID != "") {
+		return arguments{}, errors.New("--free-first can only be used when creating a new session")
 	}
 	if args.resume && args.noProject {
 		return arguments{}, errors.New("--resume cannot be used with --no-path")
@@ -346,6 +353,9 @@ func (c *client) getSession(sessionID string) (session, error) {
 
 func (c *client) createSession(args arguments, force bool) (session, error) {
 	payload := map[string]any{"prompt": args.prompt, "agentType": args.agentType}
+	if args.freeModelsFirst {
+		payload["freeModelsFirst"] = true
+	}
 	if args.automation {
 		payload["automation"] = true
 	} else if args.noProject {

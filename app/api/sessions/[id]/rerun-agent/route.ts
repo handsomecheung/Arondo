@@ -82,6 +82,7 @@ export async function POST(
     automodelLog: (text) => appendAutomodelLog(id, systemMessageId, text),
     once: session.once,
     model: targetMsg.resolvedModel || (rerunAgentType === session.agentType ? session.model : undefined),
+    freeModelsFirst: session.freeModelsFirst,
     previousRun: {
       agentType: rerunAgentType as ConcreteAgentType,
       model: targetMsg.resolvedModel,

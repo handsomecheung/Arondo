@@ -18,6 +18,7 @@ const baseProps: React.ComponentProps<typeof SessionView> = {
   runnerAgents: ['agy', 'claude', 'codex', 'opencode'],
   runnerId: 'runner-1',
   agentType: 'antigravity',
+  freeModelsFirst: false,
   repoPath: '/path/to/repo',
   prompt: '',
   isAgentRunning: false,
@@ -60,6 +61,7 @@ const baseProps: React.ComponentProps<typeof SessionView> = {
   onSetRunnerId: () => {},
   onSetRepoPath: () => {},
   onSetAgentType: () => {},
+  onSetFreeModelsFirst: () => {},
   onSetIsNewDraft: () => {},
   onSetDraftTrigger: () => {},
   onSetDraftAt: () => {},
@@ -171,10 +173,45 @@ const autoHtml = renderToStaticMarkup(
   })
 );
 
+const autoNoOpencodeHtml = renderToStaticMarkup(
+  React.createElement(SessionView, {
+    ...baseProps,
+    agentType: 'auto',
+    runnerAgents: ['agy', 'claude'],
+    runners: [{ id: 'runner-1', name: 'Runner 1', hostname: 'localhost', os: 'linux', arch: 'amd64', connected: true, agents: ['agy', 'claude'] }],
+  })
+);
+
+const existingAutoHtml = renderToStaticMarkup(
+  React.createElement(SessionView, {
+    ...baseProps,
+    isNewSession: false,
+    selectedSessionId: 'session-1',
+    selectedSession: {
+      id: 'session-1',
+      status: 'idle',
+      agentType: 'auto',
+      repoPath: '/path/to/repo',
+      runnerId: 'runner-1',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+    agentType: 'auto',
+  })
+);
+
 const opencodeHtml = renderToStaticMarkup(
   React.createElement(SessionView, {
     ...baseProps,
     agentType: 'opencode',
+  })
+);
+
+const opencodeFreeHtml = renderToStaticMarkup(
+  React.createElement(SessionView, {
+    ...baseProps,
+    agentType: 'opencode',
+    freeModelsFirst: true,
   })
 );
 
@@ -208,20 +245,28 @@ console.log(
       hasSonnet: claudeHtml.includes('sonnet'),
       hasHaiku: claudeHtml.includes('haiku'),
       hasArgonGroupExcluded: !claudeHtml.includes('Gemini 4 Argon'),
+      hasFreeModelsSwitch: claudeHtml.includes('free-models-first-toggle'),
     },
     codex: {
       hasModelRow: codexHtml.includes('model-meta-row'),
       hasTerra: codexHtml.includes('gpt-5.6-terra'),
       hasSol: codexHtml.includes('gpt-6-sol'),
+      hasFreeModelsSwitch: codexHtml.includes('free-models-first-toggle'),
     },
     auto: {
       hasModelRow: autoHtml.includes('model-meta-row'),
+      hasFreeModelsSwitch: autoHtml.includes('free-models-first-toggle'),
+      hidesSwitchWithoutOpencode: !autoNoOpencodeHtml.includes('free-models-first-toggle'),
+      hidesSwitchForExistingSession: !existingAutoHtml.includes('free-models-first-toggle'),
     },
     opencode: {
       hasModelRow: opencodeHtml.includes('model-meta-row'),
       hasFreeGroup: opencodeHtml.includes('>Free</div>'),
-      hasGoFree: opencodeHtml.includes('opencode-go/beam-free'),
+      hasRestrictedContributor: opencodeHtml.includes('opencode-go/iceman-contributor-free'),
       hasBigPickle: opencodeHtml.includes('opencode/big-pickle'),
+      hasFreeModelsSwitch: opencodeHtml.includes('free-models-first-toggle'),
+      hidesModelRowWhenFree: !opencodeFreeHtml.includes('model-meta-row'),
+      keepsFreeModelsSwitch: opencodeFreeHtml.includes('free-models-first-toggle'),
     },
   })
 );

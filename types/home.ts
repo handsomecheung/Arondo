@@ -30,6 +30,7 @@ export interface Session {
   pendingTodoTrigger?: TodoTriggerKind;
   tokenUuid?: string;
   model?: string;
+  freeModelsFirst?: boolean;
   once?: boolean;
   noProject?: boolean;
   automation?: boolean;

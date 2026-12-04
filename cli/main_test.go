@@ -99,6 +99,26 @@ func TestParseArgs(t *testing.T) {
 	}
 }
 
+func TestParseArgsFreeModelsFirst(t *testing.T) {
+	args, err := parseArgs([]string{"--server", "http://localhost", "--client-token", "secret", "--free-first", "Do work"}, cliConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !args.freeModelsFirst {
+		t.Fatalf("expected free-first to be enabled, got %#v", args)
+	}
+
+	_, err = parseArgs([]string{"--server", "http://localhost", "--client-token", "secret", "--session-id", "s1", "--free-first", "Do work"}, cliConfig{})
+	if err == nil || err.Error() != "--free-first can only be used when creating a new session" {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	_, err = parseArgs([]string{"--server", "http://localhost", "--client-token", "secret", "--resume", "--free-first", "Do work"}, cliConfig{})
+	if err == nil || err.Error() != "--free-first can only be used when creating a new session" {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestParseArgsNoProject(t *testing.T) {
 	args, err := parseArgs([]string{"--server", "http://localhost", "--client-token", "secret", "--no-path", "Answer this"}, cliConfig{})
 	if err != nil {
@@ -1076,4 +1096,3 @@ func TestParseGetSessionsArgsCount(t *testing.T) {
 		t.Fatalf("unexpected error for non-integer count: %v", err)
 	}
 }
-

@@ -39,18 +39,18 @@ export const DEFAULT_AGENT_MODELS: AgentModelsConfig & { opencode: OpencodeModel
   opencode: {
     defaultModel: "opencode-go/minimax-m3",
     freeModels: [
-      "opencode-go/beam-free # Go subscription; limited time and regions",
-      "opencode-go/iceman-contributor-free # Go subscription; limited time",
-      "opencode/beam-free # Limited time and regions",
       "opencode/big-pickle",
-      "opencode/crouton-alpha-free",
       "opencode/deepseek-v4.1-flash-free",
       "opencode/flint-40b-free",
-      "opencode/glm-5.3-flash-free",
+      "opencode/hy4-flash-free",
+      "opencode/iceman-free",
       "opencode/mimo-v2.6-flash-free",
       "opencode/nemotron-3.5-lightning-free",
       "opencode/nemotron-3.5-super-vl-free",
-      "opencode/pulse-alpha-free",
+      "opencode/seaglass-alpha-free",
+      "opencode/tidepool-alpha-free",
+      "# opencode-go/iceman-contributor-free # Requires enabling \"Allow paid endpoints that train on request data\"",
+      "# opencode-go/beam-contributor # Requires enabling \"Allow paid endpoints that train on request data\"",
     ],
     availableModels: [
       "opencode-go/claude-haiku-5-5 # Image and PDF input; 1M context; optional adaptive thinking",
@@ -190,15 +190,30 @@ export function isFreeOpencodeModel(line: string): boolean {
 
 export function getOpencodeModelGroups(config?: OpencodeModelsConfig | null, options?: { freeOnly?: boolean }) {
   const available = config?.availableModels ?? DEFAULT_AGENT_MODELS.opencode.availableModels ?? [];
+  const defaults = DEFAULT_AGENT_MODELS.opencode.freeModels ?? [];
   const seen = new Set<string>();
+  const seenComments = new Set<string>();
   const free = [
     ...(config?.freeModels ?? []),
     ...available.filter(isFreeOpencodeModel),
-    ...(config?.freeModels === undefined ? DEFAULT_AGENT_MODELS.opencode.freeModels ?? [] : []),
+    ...(config?.freeModels === undefined
+      ? defaults
+      : config.freeModels.length > 0
+        ? defaults.filter((line) => line.trim().startsWith("#"))
+        : []),
   ]
     .filter((line) => {
       const model = parseOpencodeModelLine(line);
-      if (!model || seen.has(model)) return false;
+      // Preserve comment-only lines so Admin Settings keeps commented entries visible.
+      if (!model) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("#") || seenComments.has(trimmed)) return false;
+        const commentedModel = parseOpencodeModelLine(trimmed.replace(/^#\s*/, ""));
+        if (commentedModel && seen.has(commentedModel)) return false;
+        seenComments.add(trimmed);
+        return true;
+      }
+      if (seen.has(model)) return false;
       seen.add(model);
       return true;
     });

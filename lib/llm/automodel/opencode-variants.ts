@@ -25,8 +25,6 @@ const GO_VARIANTS: Record<string, readonly string[]> = {
   "qwen3.8-flash": ["none", "low", "medium", "xhigh"],
   "qwen3.8-max": ["none", "low", "medium", "xhigh"],
   "step-5-preview": ["low", "medium", "high"],
-  "beam-free": ["low", "medium", "high", "xhigh", "max"],
-  "crouton-alpha-free": ["minimal", "low", "medium", "high", "xhigh", "max"],
 };
 
 export function getOpencodeNativeVariants(model: string): AutoModelOption[] {

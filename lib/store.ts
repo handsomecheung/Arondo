@@ -123,6 +123,9 @@ export interface Session {
   autoLockedAgentEffort?: string;
   autoLockedAgyQuotaGroup?: "gemini" | "other";
   model?: string;
+  // Prefer OpenCode's free models in Auto Mode, falling back to normal selection
+  // when OpenCode is unavailable or has no eligible free models.
+  freeModelsFirst?: boolean;
   tokenUuid?: string;
   // Set to true if the session only allows a single message (automation).
   once?: boolean;

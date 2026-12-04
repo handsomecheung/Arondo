@@ -99,7 +99,7 @@ async function pickRandomAllowedRunnerId(token: string | null): Promise<string |
 export async function POST(req: NextRequest) {
   const token = getArondoToken(req);
   const body = await req.json();
-  const { id: idInput, prompt, message, repoPath: repoPathInput, tempDir, automation, noProject: noProjectInput, once, cache, agentType = "auto", runnerId: runnerIdInput, name, isDraft, draftTrigger = "codebaseReady", draftAt, force, files, model } = body as {
+  const { id: idInput, prompt, message, repoPath: repoPathInput, tempDir, automation, noProject: noProjectInput, once, cache, agentType = "auto", runnerId: runnerIdInput, name, isDraft, draftTrigger = "codebaseReady", draftAt, force, files, model, freeModelsFirst } = body as {
     id?: string;
     prompt: string;
     message?: string;
@@ -118,6 +118,7 @@ export async function POST(req: NextRequest) {
     force?: boolean;
     files?: MessageFile[];
     model?: string;
+    freeModelsFirst?: boolean;
   };
 
   if (idInput !== undefined && typeof idInput === "string" && idInput.trim()) {
@@ -141,6 +142,10 @@ export async function POST(req: NextRequest) {
 
   if (once && !automation) {
     return NextResponse.json({ error: "once can only be used when automation is set" }, { status: 400 });
+  }
+
+  if (freeModelsFirst !== undefined && typeof freeModelsFirst !== "boolean") {
+    return NextResponse.json({ error: "freeModelsFirst must be a boolean" }, { status: 400 });
   }
 
   if (cache !== undefined && cache !== "off") {
@@ -221,6 +226,7 @@ export async function POST(req: NextRequest) {
       name: name?.trim() || deriveSessionName("", repoPath),
       agentType,
       model: model?.trim() || undefined,
+      freeModelsFirst: freeModelsFirst ? true : undefined,
       repoPath,
       runnerId: runnerId || "",
       tokenUuid: getUuidByToken(token) || undefined,
@@ -240,6 +246,7 @@ export async function POST(req: NextRequest) {
       name: name?.trim() || deriveSessionName(trimmedMessage, repoPath),
       agentType,
       model: model?.trim() || undefined,
+      freeModelsFirst: freeModelsFirst ? true : undefined,
       repoPath,
       runnerId: runnerId || "",
       tokenUuid: getUuidByToken(token) || undefined,
@@ -280,6 +287,7 @@ export async function POST(req: NextRequest) {
     cache,
     files,
     model: model?.trim() || undefined,
+    freeModelsFirst: freeModelsFirst ? true : undefined,
   });
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });

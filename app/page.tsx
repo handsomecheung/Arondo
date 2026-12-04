@@ -119,6 +119,7 @@ export default function HomePage() {
   const [agentDropdownOpen, setAgentDropdownOpen] = useState(false);
   const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
   const [selectedModel, setSelectedModel] = useState<string>("");
+  const [freeModelsFirst, setFreeModelsFirst] = useState(false);
   const [agentModelsConfig, setAgentModelsConfig] = useState<AgentModelsConfig | null>(null);
   const runnerSelectRef = useRef<HTMLDivElement>(null);
   const agentSelectRef = useRef<HTMLDivElement>(null);
@@ -1145,6 +1146,7 @@ export default function HomePage() {
     selectedModel,
     onClearSelectedModel: () => setSelectedModel(""),
     hasAvailableAgents,
+    freeModelsFirst,
   });
 
   const handleTriggerRunFileSelector = () => {
@@ -1238,6 +1240,7 @@ export default function HomePage() {
     setIsNewSession(true);
     setIsNewDraft(false);
     setSelectedModel("");
+    setFreeModelsFirst(false);
     setDraftTrigger("codebaseReady");
     setDraftAt(null);
     setMessages([]);
@@ -1466,6 +1469,11 @@ export default function HomePage() {
     setMenuOpen(false);
 
     markSessionViewed(id);
+  };
+
+  const handleSetFreeModelsFirst = (value: boolean) => {
+    setFreeModelsFirst(value);
+    if (value) setSelectedModel("");
   };
 
   // If the session currently open finishes (running -> done/error) while the
@@ -1934,6 +1942,7 @@ export default function HomePage() {
             runnerAgents={runnerAgents}
             runnerId={runnerId}
             agentType={agentType}
+            freeModelsFirst={freeModelsFirst}
             repoPath={repoPath}
             prompt={prompt}
             isAgentRunning={isAgentRunning}
@@ -1980,6 +1989,7 @@ export default function HomePage() {
               setAgentType(type);
               setSelectedModel("");
             }}
+            onSetFreeModelsFirst={handleSetFreeModelsFirst}
             onSetIsNewDraft={setIsNewDraft}
             onSetDraftTrigger={setDraftTrigger}
             onSetDraftAt={setDraftAt}
