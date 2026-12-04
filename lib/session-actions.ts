@@ -16,10 +16,12 @@ import {
   getSessionLog,
   readOnceCache,
   getPromptHash,
+  getAgentModelsConfig,
   type DetachedAgentKind,
   type MessageFile,
 } from "./store";
-import { getAgent, resolveAgentType, PROMPT_ENV_VAR, type ConcreteAgentType } from "./agents";
+import { getAgent, resolveAgentType, PROMPT_ENV_VAR, type ConcreteAgentType, type ResolvedAgent } from "./agents";
+import { isOpencodeFreeModel } from "./agentModels";
 import { buildCrossAgentContext } from "./autoagent";
 import type { AutoModelEffort } from "./llm/automodel";
 import { buildEffortContext } from "./llm/automodel/context";
@@ -30,6 +32,85 @@ import { isQuotaErrorMessage } from "./agent-quota-errors";
 import { stripAnsi } from "./ansi";
 import { shouldSendTaskNotification } from "./task-notifications";
 import { executeDecisionSession } from "./decision/runner";
+
+async function launchSessionAgentRun(opts: {
+  sessionId: string;
+  systemMessageId: string;
+  runnerId: string;
+  repoPath: string;
+  resolved: ResolvedAgent;
+  command: string;
+  fullPrompt: string;
+  taskPrompt: string;
+  taskCreatedAt: number;
+  cache?: "on" | "off";
+  tokenUuid?: string;
+}) {
+  const systemMsg = await addMessage({
+    id: opts.systemMessageId,
+    sessionId: opts.sessionId,
+    role: "system",
+    content: `⚙️ Executing command:\n\`\`\`bash\n${opts.command}\n\`\`\``,
+    type: "agent-run",
+    command: opts.command,
+    resolvedAgentType: opts.resolved.agentType,
+    resolvedModel: opts.resolved.model,
+    resolvedEffort: opts.resolved.effort,
+    resolvedAgyQuotaGroup: opts.resolved.agyQuotaGroup,
+    usedFreeModelsFirst: opts.resolved.usedFreeModelsFirst ? true : undefined,
+    prompt: opts.fullPrompt,
+    cache: opts.cache,
+    tokenUuid: opts.tokenUuid,
+  });
+  eventBus.publish({ type: "message_added", payload: systemMsg });
+
+  const taskId = `task_${crypto.randomUUID().slice(0, 8)}`;
+  await runnerManager.registerTask({
+    taskId,
+    runnerId: opts.runnerId,
+    sessionId: opts.sessionId,
+    messageId: systemMsg.id,
+    type: "agent",
+    createdAt: opts.taskCreatedAt,
+    agentType: opts.resolved.agentType,
+    agyQuotaGroup: opts.resolved.agyQuotaGroup,
+    usedFreeModelsFirst: opts.resolved.usedFreeModelsFirst ? true : undefined,
+    command: opts.command,
+    prompt: opts.taskPrompt,
+    cache: opts.cache,
+    tokenUuid: opts.tokenUuid,
+  });
+
+  await clearSessionLog(opts.sessionId, systemMsg.id, "agent");
+
+  runnerManager
+    .sendRequest(opts.runnerId, "exec.agent", {
+      taskId,
+      command: opts.command,
+      workDir: opts.repoPath,
+      agentType: opts.resolved.agentType,
+      prompt: opts.fullPrompt,
+      promptEnvVar: PROMPT_ENV_VAR,
+    }, 10_000)
+    .then((res: any) => {
+      if (res?.pid) runnerManager.updateTaskPid(taskId, res.pid);
+    })
+    .catch(async (err) => {
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      const updated = await updateSession(opts.sessionId, { status: "needs_attention", errorMessage });
+      const errMsg = await addMessage({
+        sessionId: opts.sessionId,
+        role: "system",
+        content: `❌ Failed to start agent: ${errorMessage}`,
+        type: "agent-return",
+        parentId: systemMsg.id,
+      });
+      eventBus.publish({ type: "message_added", payload: errMsg });
+      eventBus.publish({ type: "session_updated", payload: updated });
+    });
+
+  return systemMsg;
+}
 
 const MAX_SESSION_NAME_LENGTH = 80;
 
@@ -369,69 +450,23 @@ export async function dispatchFollowupMessage(
   const updatedSession = await updateSession(sessionId, patch);
   eventBus.publish({ type: "session_updated", payload: updatedSession });
 
-  const systemMsg = await addMessage({
-    id: systemMessageId,
-    sessionId,
-    role: "system",
-    content: `⚙️ Executing command:\n\`\`\`bash\n${command}\n\`\`\``,
-    type: "agent-run",
-    command,
-    resolvedAgentType: resolvedType,
-    resolvedModel: resolved.model,
-    resolvedEffort: resolved.effort,
-    resolvedAgyQuotaGroup: resolved.agyQuotaGroup,
-    prompt: fullPrompt,
-    tokenUuid: opts.tokenUuid || session.tokenUuid,
-  });
-  eventBus.publish({ type: "message_added", payload: systemMsg });
-
   const runnerId = runnerManager.resolveRunnerId(session.runnerId);
   if (!runnerId) {
     return { ok: false, error: "No connected runner available", status: 503 };
   }
 
-  const taskId = `task_${crypto.randomUUID().slice(0, 8)}`;
-  await runnerManager.registerTask({
-    taskId,
-    runnerId,
+  await launchSessionAgentRun({
     sessionId,
-    messageId: systemMsg.id,
-    type: "agent",
-    createdAt: taskStartedAt,
-    agentType: resolvedType,
-    agyQuotaGroup: resolved.agyQuotaGroup,
+    systemMessageId,
+    runnerId,
+    repoPath: session.repoPath,
+    resolved,
     command,
-    prompt: trimmedPrompt || trimmedMessage,
+    fullPrompt,
+    taskPrompt: trimmedPrompt || trimmedMessage,
+    taskCreatedAt: taskStartedAt,
     tokenUuid: opts.tokenUuid || session.tokenUuid,
   });
-
-  await clearSessionLog(sessionId, systemMsg.id, "agent");
-
-  runnerManager
-    .sendRequest(runnerId, "exec.agent", {
-      taskId,
-      command,
-      workDir: session.repoPath,
-      agentType: resolvedType,
-      prompt: fullPrompt,
-      promptEnvVar: PROMPT_ENV_VAR,
-    }, 10_000)
-    .then((res: any) => {
-      if (res?.pid) runnerManager.updateTaskPid(taskId, res.pid);
-    })
-    .catch(async (err) => {
-      const errorMessage = err instanceof Error ? err.message : String(err);
-      const updated = await updateSession(sessionId, { status: "needs_attention", errorMessage });
-      const errMsg = await addMessage({
-        sessionId,
-        role: "system",
-        content: `❌ Failed to start agent: ${errorMessage}`,
-        type: "agent-return",
-        parentId: systemMsg.id,
-      });
-      eventBus.publish({ type: "message_added", payload: errMsg });
-      eventBus.publish({ type: "session_updated", payload: updated });
-    });
 
   return { ok: true, message: userMsg };
 }
@@ -652,68 +687,145 @@ export async function dispatchCreateSession(
   });
   eventBus.publish({ type: "message_added", payload: userMessage });
 
-  const systemMsg = await addMessage({
-    id: systemMessageId,
+  const systemMsg = await launchSessionAgentRun({
     sessionId: session.id,
-    role: "system",
-    content: `⚙️ Executing command:\n\`\`\`bash\n${command}\n\`\`\``,
-    type: "agent-run",
-    command,
-    resolvedAgentType: resolvedType,
-    resolvedModel: resolved.model,
-    resolvedEffort: resolved.effort,
-    resolvedAgyQuotaGroup: resolved.agyQuotaGroup,
-    prompt: fullPrompt,
-    cache: opts.cache === "on" ? "on" : undefined,
-    tokenUuid: opts.tokenUuid || session.tokenUuid,
-  });
-  eventBus.publish({ type: "message_added", payload: systemMsg });
-
-  const taskId = `task_${crypto.randomUUID().slice(0, 8)}`;
-  await runnerManager.registerTask({
-    taskId,
+    systemMessageId,
     runnerId,
-    sessionId: session.id,
-    messageId: systemMsg.id,
-    type: "agent",
-    createdAt: taskStartedAt,
-    agentType: resolvedType,
-    agyQuotaGroup: resolved.agyQuotaGroup,
+    repoPath,
+    resolved,
     command,
-    prompt: trimmedPrompt,
+    fullPrompt,
+    taskPrompt: trimmedPrompt,
+    taskCreatedAt: taskStartedAt,
     cache: opts.cache === "on" ? "on" : undefined,
     tokenUuid: opts.tokenUuid || session.tokenUuid,
   });
-
-  await clearSessionLog(session.id, systemMsg.id, "agent");
-
-  runnerManager
-    .sendRequest(runnerId, "exec.agent", {
-      taskId,
-      command,
-      workDir: repoPath,
-      agentType: resolvedType,
-      prompt: fullPrompt,
-      promptEnvVar: PROMPT_ENV_VAR,
-    }, 10_000)
-    .then((res: any) => {
-      if (res?.pid) runnerManager.updateTaskPid(taskId, res.pid);
-    })
-    .catch(async (err) => {
-      const errorMessage = err instanceof Error ? err.message : String(err);
-      const updated = await updateSession(session.id, { status: "needs_attention", errorMessage });
-      const errMsg = await addMessage({
-        sessionId: session.id,
-        role: "system",
-        content: `❌ Failed to start agent: ${errorMessage}`,
-        type: "agent-return",
-        parentId: systemMsg.id,
-      });
-      eventBus.publish({ type: "message_added", payload: errMsg });
-      eventBus.publish({ type: "session_updated", payload: updated });
-    });
 
   return { ok: true, session, messageId: systemMsg.id };
+}
+
+/**
+ * Automatically retries a failed Free Models First run using the normal agent/model
+ * selection strategy when OpenCode's free-model quota is exhausted.
+ */
+export async function dispatchFreeFirstQuotaFallback(opts: {
+  sessionId: string;
+  failedMessageId: string;
+  prompt?: string;
+  rawExitCode?: number;
+  statusOverride?: boolean;
+  overrideReason?: string;
+}): Promise<boolean> {
+  const session = await getSession(opts.sessionId);
+  if (!session) return false;
+
+  const runnerId = runnerManager.resolveRunnerId(session.runnerId);
+  if (!runnerId) return false;
+  const runnerConn = runnerManager.getRunner(runnerId);
+  if (!runnerConn || !runnerConn.info.connected) return false;
+
+  const messages = await getMessages(session.id);
+  const failedIdx = messages.findIndex((m) => m.id === opts.failedMessageId);
+  const priorMessages = failedIdx >= 0 ? messages.slice(0, failedIdx) : messages;
+
+  let prompt = opts.prompt?.trim();
+  if (!prompt) {
+    const lastUserMsg = [...priorMessages].reverse().find(
+      (m) => m.role === "user" && m.type !== "user-todo",
+    );
+    prompt = (lastUserMsg?.prompt || lastUserMsg?.content)?.trim();
+  }
+  if (!prompt) return false;
+
+  const systemMessageId = crypto.randomUUID();
+  const agentModels = await getAgentModelsConfig();
+  const explicitNonFreeModel = session.agentType === "opencode" && isOpencodeFreeModel(session.model, agentModels.opencode)
+    ? undefined
+    : session.model;
+
+  const resolved: ResolvedAgent | null = await resolveAgentType(session.agentType, runnerConn.info.agents ?? [], {
+    opencodeQuotaRef: runnerConn.info.quotaAgents?.find((entry) => entry.Type === "opencode") ?? null,
+    prompt,
+    autoagentLog: (text) => appendAutoagentLog(session.id, systemMessageId, text, session.tokenUuid),
+    automodelLog: (text) => appendAutomodelLog(session.id, systemMessageId, text, session.tokenUuid),
+    once: session.once,
+    model: explicitNonFreeModel,
+    freeModelsFirst: false,
+    context: session.once ? undefined : await buildEffortContext(session.id, priorMessages),
+  });
+  if (!resolved) return false;
+  if (resolved.agentType === "opencode" && isOpencodeFreeModel(resolved.model, agentModels.opencode)) {
+    return false;
+  }
+
+  const fallbackReturn = await addMessage({
+    sessionId: session.id,
+    role: "system",
+    content: "⚠️ OpenCode free model quota exhausted — retrying with normal agent/model selection.",
+    type: "agent-return",
+    parentId: opts.failedMessageId,
+    rawExitCode: opts.rawExitCode,
+    statusOverride: opts.statusOverride,
+    failureKind: "quota_exhausted",
+    overrideReason: opts.overrideReason,
+  });
+  eventBus.publish({ type: "message_added", payload: fallbackReturn });
+
+  const resolvedType = resolved.agentType;
+  const priorRuns = priorMessages.filter((m) => m.type === "agent-run" && m.resolvedAgentType);
+  const lastPriorRun = priorRuns[priorRuns.length - 1];
+  const prevResolvedType = lastPriorRun?.resolvedAgentType;
+  const isAgentSwitch = !!prevResolvedType && prevResolvedType !== resolvedType;
+  const isResume = isAgentSwitch
+    ? priorRuns.some((m) => m.resolvedAgentType === resolvedType)
+    : priorRuns.length > 0;
+
+  let effectivePrompt = prompt;
+  if (isAgentSwitch) {
+    const ctx = await buildCrossAgentContext(session.id, resolvedType, priorMessages);
+    if (ctx) effectivePrompt = `${ctx}\n\n${effectivePrompt}`;
+  }
+
+  const agent = getAgent(resolvedType);
+  const fullPrompt = agent.buildPrompt(effectivePrompt);
+  const command = agent.getCommand({
+    prompt: effectivePrompt,
+    repoPath: session.repoPath,
+    sessionId: session.id,
+    isResume,
+    model: resolved.model,
+    effort: resolved.effort,
+  });
+
+  const patch: Record<string, any> = {
+    status: "running",
+    errorMessage: undefined,
+    freeModelsFirst: undefined,
+  };
+  if (session.agentType === "auto") {
+    patch.autoLockedAgentType = resolvedType;
+    patch.autoLockedAgentModel = resolved.model ?? undefined;
+    patch.autoLockedAgentEffort = resolved.effort ?? undefined;
+    patch.autoLockedAgyQuotaGroup = resolved.agyQuotaGroup;
+  }
+  const updatedSession = await updateSession(session.id, patch);
+  eventBus.publish({ type: "session_updated", payload: updatedSession });
+
+  await launchSessionAgentRun({
+    sessionId: session.id,
+    systemMessageId,
+    runnerId,
+    repoPath: session.repoPath,
+    resolved,
+    command,
+    fullPrompt,
+    taskPrompt: prompt,
+    taskCreatedAt: Date.now(),
+    cache: session.cache,
+    tokenUuid: session.tokenUuid,
+  });
+
+  return true;
 }
 
 /**

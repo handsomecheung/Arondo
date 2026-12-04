@@ -29,7 +29,7 @@ export async function POST(
   }
 
   const body = await req.json().catch(() => ({}));
-  const { messageId } = body;
+  const { messageId, useSessionAgent } = body as { messageId?: string; useSessionAgent?: boolean };
   if (!messageId || typeof messageId !== "string" || !messageId.trim()) {
     return NextResponse.json({ error: "messageId is required" }, { status: 400 });
   }
@@ -75,15 +75,18 @@ export async function POST(
 
   const runnerConn = runnerManager.getRunner(runnerId);
   const systemMessageId = crypto.randomUUID();
-  const rerunAgentType = targetMsg.resolvedAgentType || session.agentType;
+  const rerunAgentType = useSessionAgent ? session.agentType : (targetMsg.resolvedAgentType || session.agentType);
+  const rerunModel = useSessionAgent
+    ? session.model
+    : (targetMsg.resolvedModel || (rerunAgentType === session.agentType ? session.model : undefined));
   const resolved = await resolveAgentType(rerunAgentType, runnerConn?.info.agents ?? [], {
     opencodeQuotaRef: runnerConn?.info.quotaAgents?.find((entry) => entry.Type === "opencode") ?? null,
     prompt,
     automodelLog: (text) => appendAutomodelLog(id, systemMessageId, text),
     once: session.once,
-    model: targetMsg.resolvedModel || (rerunAgentType === session.agentType ? session.model : undefined),
+    model: rerunModel,
     freeModelsFirst: session.freeModelsFirst,
-    previousRun: {
+    previousRun: useSessionAgent ? undefined : {
       agentType: rerunAgentType as ConcreteAgentType,
       model: targetMsg.resolvedModel,
       effort: targetMsg.resolvedEffort,
@@ -129,6 +132,7 @@ export async function POST(
     resolvedModel: resolved.model,
     resolvedEffort: resolved.effort,
     resolvedAgyQuotaGroup: resolved.agyQuotaGroup,
+    usedFreeModelsFirst: resolved.usedFreeModelsFirst ? true : undefined,
     prompt: fullPrompt,
     tokenUuid,
   });
@@ -144,6 +148,7 @@ export async function POST(
     type: "agent",
     createdAt: Date.now(),
     agentType: resolvedType,
+    usedFreeModelsFirst: resolved.usedFreeModelsFirst ? true : undefined,
     command,
     prompt,
     tokenUuid,

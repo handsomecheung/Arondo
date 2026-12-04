@@ -82,8 +82,16 @@ export async function PATCH(
       patch.autoLockedAgentModel = undefined;
       patch.autoLockedAgentEffort = undefined;
       patch.autoLockedAgyQuotaGroup = undefined;
+      if (agentType !== "auto" || patch.model) {
+        patch.freeModelsFirst = undefined;
+      }
     }
-    if (model !== undefined && agentType === undefined) patch.model = model.trim() || undefined;
+    if (model !== undefined && agentType === undefined) {
+      patch.model = model.trim() || undefined;
+      if (patch.model) {
+        patch.freeModelsFirst = undefined;
+      }
+    }
     if (pinned !== undefined) {
       patch.pinnedAt = pinned ? new Date().toISOString() : undefined;
       if (name === undefined && agentType === undefined && model === undefined) {

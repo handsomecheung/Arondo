@@ -302,4 +302,49 @@ test.describe('Heartbeat quota error handling tests', () => {
       await deleteSession(session2.id);
     }
   });
+
+  test('does not schedule quota retry todo for OpenCode free models', async () => {
+    const session = await createSession({
+      name: 'OpenCode Free Model Quota Session',
+      status: 'idle',
+      agentType: 'opencode',
+      model: 'opencode/big-pickle',
+      repoPath: '/tmp/test-repo-opencode-free',
+      runnerId: 'test-runner-1',
+    });
+
+    await addMessage({
+      sessionId: session.id,
+      role: 'user',
+      content: 'Run free model task',
+      prompt: 'Run free model task',
+    });
+    await addMessage({
+      sessionId: session.id,
+      role: 'system',
+      content: 'Executing command...',
+      type: 'agent-run',
+      resolvedAgentType: 'opencode',
+      resolvedModel: 'opencode/big-pickle',
+    });
+    await addMessage({
+      sessionId: session.id,
+      role: 'system',
+      content: `⚠️ ${getAgentQuotaErrorMessage('opencode')}`,
+      type: 'agent-return',
+    });
+
+    await updateSession(session.id, {
+      status: 'needs_attention',
+      errorMessage: getAgentQuotaErrorMessage('opencode'),
+    });
+
+    try {
+      await processQuotaErrorRetries();
+      const pendingTodos = await getPendingTodoMessages(session.id);
+      expect(pendingTodos.length).toBe(0);
+    } finally {
+      await deleteSession(session.id);
+    }
+  });
 });

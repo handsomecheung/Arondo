@@ -7,6 +7,7 @@ import AgentExecCard from "@/components/AgentExecCard";
 import UserAgentCommandCard from "@/components/UserAgentCommandCard";
 import UserMessageCard from "@/components/UserMessageCard";
 import UserTodoMessageCard from "@/components/UserTodoMessageCard";
+import QuotaSwitchHint from "@/components/QuotaSwitchHint";
 import { ScheduleDateTimeInputs, defaultScheduleTime } from "@/components/ScheduleDateTimeInputs";
 import AgentCommandArgumentsModal from "@/components/modals/AgentCommandArgumentsModal";
 import type { Session, Runner, Message, Project, TodoTrigger } from "@/types/home";
@@ -22,7 +23,7 @@ import {
 import { agentCommandAcceptsArguments, getTriggerWord, isAgentCommand } from "@/lib/agentCommands";
 import type { AgentCommand } from "@/lib/agentCommands";
 import { CHAT_INPUT_TIPS } from "@/lib/chatInputTips";
-import type { AgentModelsConfig } from "@/lib/agentModels";
+import { isOpencodeFreeModel, type AgentModelsConfig } from "@/lib/agentModels";
 import { getEffectiveModel, getEffortChoices, getFamilyDefaultModel, isEffortAgent, modelFamilyOf } from "@/lib/model-effort";
 import AgentDropdownMenu, { availableAgentItems } from "@/components/AgentDropdownMenu";
 import SessionAgentSwitchMenu from "@/components/SessionAgentSwitchMenu";
@@ -113,7 +114,7 @@ interface SessionViewProps {
   onShowPrompt: (prompt: string) => void;
   onStopExecCard: (msgId: string) => void;
   onRestartScriptCard: (msgId: string, scriptName: string) => void;
-  onRerunCard: (cardInfo: ExecCardInfo) => void;
+  onRerunCard: (cardInfo: ExecCardInfo, options?: { useSessionAgent?: boolean }) => void;
   onDeleteScriptCard?: (msgId: string) => void;
   onSubmit: () => void;
   onSendMessage?: (text: string) => void;
@@ -497,6 +498,11 @@ export default function SessionView({
   const latestCompletedExecCardId = [...messages].reverse().find((message) => {
     const cardInfo = execCards.get(message.id);
     return !!cardInfo?.returnMsg;
+  })?.id;
+
+  const latestAgentRunId = [...messages].reverse().find((message) => {
+    const cardInfo = execCards.get(message.id);
+    return !!cardInfo && !cardInfo.isScript;
   })?.id;
 
   function shouldDefaultCollapseExecCard(cardInfo: ExecCardInfo, cardStatus: string): boolean {
@@ -1138,6 +1144,18 @@ export default function SessionView({
                       />
                     );
                   }
+                  const showManualFreeModelHint =
+                    cardInfo.runMsg.id === latestAgentRunId &&
+                    !hasPendingTodo &&
+                    cardInfo.returnMsg?.failureKind === "quota_exhausted" &&
+                    cardInfo.runMsg.resolvedAgentType === "opencode" &&
+                    !cardInfo.runMsg.usedFreeModelsFirst &&
+                    isOpencodeFreeModel(cardInfo.runMsg.resolvedModel, agentModelsConfig?.opencode);
+                  const failedModel = cardInfo.runMsg.resolvedModel || "";
+                  const manualSwitchedAway = !!selectedSession && (
+                    selectedSession.agentType !== "opencode" ||
+                    (selectedSession.model || "") !== failedModel
+                  );
                   return (
                     <AgentExecCard
                       key={msg.id}
@@ -1148,6 +1166,24 @@ export default function SessionView({
                       runnerId={selectedSession?.runnerId}
                       onShowPrompt={cardInfo.prompt ? () => onShowPrompt(cardInfo.prompt!) : undefined}
                       onOpenFilePath={onOpenFilePath}
+                      quotaHint={showManualFreeModelHint && selectedSession ? (
+                        <QuotaSwitchHint
+                          message={manualSwitchedAway
+                            ? selectedSession.agentType === "auto"
+                              ? "OpenCode free model quota is exhausted. Auto will select an available agent when you retry or send a message."
+                              : `OpenCode free model quota is exhausted. This session will now use ${agentTypeLabel(selectedSession.agentType)}${selectedSession.model ? ` (${selectedSession.model})` : ""}.`
+                            : "OpenCode free model daily quota is exhausted. Switch to another agent or model."}
+                          onRetry={manualSwitchedAway ? () => onRerunCard(cardInfo, { useSessionAgent: true }) : undefined}
+                          agentSwitch={hasAvailableAgents ? {
+                            runnerId: selectedSession.runnerId,
+                            agentType: selectedSession.agentType,
+                            selectedModel: selectedSession.model,
+                            config: agentModelsConfig,
+                            isAgentAvailable,
+                            onSelect: onSwitchAgent,
+                          } : undefined}
+                        />
+                      ) : undefined}
                     />
                   );
                 }

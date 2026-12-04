@@ -54,6 +54,7 @@ export interface ResolvedAgent {
   effort?: AutoModelEffort;
   modelOptions?: AutoModelOption[];
   agyQuotaGroup?: AgyQuotaGroup;
+  usedFreeModelsFirst?: boolean;
 }
 
 interface ResolveAgentOptions {
@@ -107,7 +108,8 @@ export async function resolveAgentType(
         }, null, 2),
         "",
       ].join("\n"));
-      return routeSelectedAgent(freeSelected, options, agentType === "auto" ? !options.once : true, agentModels);
+      const routedFree = await routeSelectedAgent(freeSelected, options, agentType === "auto" ? !options.once : true, agentModels);
+      return { ...routedFree, usedFreeModelsFirst: true };
     }
     await options.autoagentLog?.(`[autoagent] Free models first unavailable (opencode installed: ${runnerAgentBinaries.includes("opencode")}). Falling back to normal selection.\n`);
   }

@@ -187,6 +187,7 @@ export interface Message {
   resolvedModel?: string;
   resolvedEffort?: AutoModelEffort;
   resolvedAgyQuotaGroup?: "gemini" | "other";
+  usedFreeModelsFirst?: boolean;
   prompt?: string;
   tokenUuid?: string;
   userName?: string;

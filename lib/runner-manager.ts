@@ -102,6 +102,7 @@ export interface TaskContext {
   prompt?: string;
   agentType?: string;
   agyQuotaGroup?: "gemini" | "other";
+  usedFreeModelsFirst?: boolean;
   detachedKind?: "review" | "btw";
   cache?: "on" | "off";
   tokenUuid?: string;
@@ -1986,6 +1987,29 @@ class RunnerManager {
     }
 
     const quotaExhausted = failureKind === "quota_exhausted";
+    const usedFreeModelsFirst = Boolean(systemMsg?.usedFreeModelsFirst ?? ctx.usedFreeModelsFirst);
+    if (
+      quotaExhausted &&
+      usedFreeModelsFirst &&
+      !ctx.stoppedByUser &&
+      !options.correction &&
+      !ctx.runnerLost &&
+      ctx.type === "agent"
+    ) {
+      const { dispatchFreeFirstQuotaFallback } = await import("./session-actions");
+      const retried = await dispatchFreeFirstQuotaFallback({
+        sessionId: ctx.sessionId,
+        failedMessageId: ctx.messageId,
+        prompt: ctx.prompt,
+        rawExitCode,
+        statusOverride,
+        overrideReason,
+      });
+      if (retried) {
+        return;
+      }
+    }
+
     const invalidModelSelection = failureKind === "invalid_model";
     const emptySuccessfulOutput = success && failureKind === "unknown";
 

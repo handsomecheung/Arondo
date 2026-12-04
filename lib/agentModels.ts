@@ -188,6 +188,16 @@ export function isFreeOpencodeModel(line: string): boolean {
   return !!model && /^opencode(?:-go)?\/(?:big-pickle|[^/]+-free)$/.test(model);
 }
 
+export function isOpencodeFreeModel(
+  model?: string | null,
+  config?: OpencodeModelsConfig | null,
+): boolean {
+  const parsed = parseOpencodeModelLine(model)?.split("#")[0];
+  if (!parsed) return false;
+  if (isFreeOpencodeModel(parsed)) return true;
+  return parseOpencodeModelList(config?.freeModels).some((entry) => entry.split("#")[0] === parsed);
+}
+
 export function getOpencodeModelGroups(config?: OpencodeModelsConfig | null, options?: { freeOnly?: boolean }) {
   const available = config?.availableModels ?? DEFAULT_AGENT_MODELS.opencode.availableModels ?? [];
   const defaults = DEFAULT_AGENT_MODELS.opencode.freeModels ?? [];

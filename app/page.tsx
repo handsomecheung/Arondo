@@ -1388,7 +1388,7 @@ export default function HomePage() {
     }
   };
 
-  const handleRerunCard = async (cardInfo: ExecCardInfo) => {
+  const handleRerunCard = async (cardInfo: ExecCardInfo, options?: { useSessionAgent?: boolean }) => {
     if (!selectedSessionId) return;
     if (cardInfo.isScript) {
       try {
@@ -1411,7 +1411,10 @@ export default function HomePage() {
         await fetch(`/api/sessions/${selectedSessionId}/rerun-agent`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messageId: cardInfo.runMsg.id }),
+          body: JSON.stringify({
+            messageId: cardInfo.runMsg.id,
+            ...(options?.useSessionAgent ? { useSessionAgent: true } : {}),
+          }),
         });
       } catch (err) {
         console.error("Failed to rerun agent:", err);

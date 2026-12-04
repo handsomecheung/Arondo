@@ -6,11 +6,13 @@ import {
   getMessages,
   addTodoMessage,
   getSession,
+  getAgentModelsConfig,
   type Session,
 } from "./store";
 import { eventBus } from "./event-bus";
 import { runnerManager } from "./runner-manager";
 import { isQuotaErrorMessage } from "./agent-quota-errors";
+import { isOpencodeFreeModel } from "./agentModels";
 
 const STALE_QUOTA_THRESHOLD_S = 5 * 60;
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
@@ -167,6 +169,14 @@ async function processQuotaErrorSession(
   const lastAgentRun = [...messages].reverse().find((m) => m.type === "agent-run");
   const agentType =
     lastAgentRun?.resolvedAgentType || session.autoLockedAgentType || session.agentType;
+  const resolvedModel =
+    lastAgentRun?.resolvedModel || session.autoLockedAgentModel || session.model;
+  if (agentType === "opencode") {
+    const agentModels = await getAgentModelsConfig();
+    // OpenCode free models enforce daily limits rather than periodic quota windows,
+    // so do not schedule an `at` retry todo for them.
+    if (isOpencodeFreeModel(resolvedModel, agentModels.opencode)) return;
+  }
   const agyQuotaGroup =
     lastAgentRun?.resolvedAgyQuotaGroup || session.autoLockedAgyQuotaGroup;
   const binary = TYPE_TO_BINARY[agentType] || agentType;

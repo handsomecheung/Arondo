@@ -40,9 +40,10 @@ interface AgentExecCardProps extends ExecCardProps {
   onShowPrompt?: () => void;
   onViewLog?: () => void;
   onOpenFilePath?: (path: string) => void;
+  quotaHint?: React.ReactNode;
 }
 
-export default function AgentExecCard({ sessionId, projectId, ws, repoPath, runnerId, onShowPrompt, onViewLog, onOpenFilePath, ...props }: AgentExecCardProps) {
+export default function AgentExecCard({ sessionId, projectId, ws, repoPath, runnerId, onShowPrompt, onViewLog, onOpenFilePath, quotaHint, ...props }: AgentExecCardProps) {
   const isLive = props.item.status === "running";
   const [log, setLog] = useState("");
   const [pathInfos, setPathInfos] = useState<Record<string, { exists: boolean; diff?: string }>>({});
@@ -486,6 +487,7 @@ export default function AgentExecCard({ sessionId, projectId, ws, repoPath, runn
             </ReactMarkdown>
           </div>
         )}
+        {quotaHint}
       </ExecCard>
       <DiffModal
         open={diffModalOpen}
