@@ -9,7 +9,7 @@ const agents = [
   { label: 'Codex', value: 'codex', family: 'gpt-6-sol', effort: 'high' },
   { label: 'OpenCode', value: 'opencode', family: 'opencode-go/minimax-m3', effort: 'thinking' },
   { label: 'Pi', value: 'pi', family: 'litellm/balanced-model', effort: 'high' },
-  { label: 'Antigravity CLI', value: 'antigravity', family: 'Gemini 3.8 Flash', effort: 'High' },
+  { label: 'Antigravity CLI', value: 'antigravity', family: 'Gemini 4 Hydrogen', effort: 'High' },
 ];
 
 async function mockSessionPage(page: Page, existing = false, installedAgents = ['agy', 'claude', 'codex', 'opencode', 'pi'], runnerState: 'connected' | 'offline' | 'missing' = 'connected') {

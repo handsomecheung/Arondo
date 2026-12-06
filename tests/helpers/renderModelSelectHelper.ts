@@ -223,7 +223,7 @@ console.log(
       hasGeminiGroup: agyHtml.includes('model-quota-group-header">Gemini<'),
       hasAnthropicGroup: agyHtml.includes('model-quota-group-header">Anthropic &amp; Other<'),
       hasArgonGroup: agyHtml.includes('model-quota-group-header">Gemini 4 Argon<'),
-      hasGeminiModel: agyHtml.includes('dropdown-option-name">Gemini 3.8 Flash<'),
+      hasGeminiModel: agyHtml.includes('dropdown-option-name">Gemini 4 Hydrogen<'),
       hasClaudeModel: agyHtml.includes('dropdown-option-name">Claude Sonnet 5.5<'),
       hasArgonModel: agyHtml.includes('dropdown-option-name">Gemini 4 Argon<'),
       hasGptOssModel: agyHtml.includes('dropdown-option-name">GPT-OSS 120B<'),

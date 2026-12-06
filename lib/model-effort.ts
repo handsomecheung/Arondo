@@ -56,7 +56,7 @@ export function getEffectiveModel(agent: string, model: string | undefined, conf
   return parseModelLine(defaults[agent]?.defaultModel) ?? "";
 }
 
-/** Splits a model string into its family, e.g. "Gemini 3.8 Flash (High)" -> "Gemini 3.8 Flash". */
+/** Splits a model string into its family, e.g. "Gemini 4 Hydrogen (High)" -> "Gemini 4 Hydrogen". */
 export function modelFamilyOf(agent: string, model: string): string {
   return isEffortAgent(agent) ? getModelFamily(agent, model) ?? "" : model;
 }

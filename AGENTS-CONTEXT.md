@@ -458,8 +458,8 @@ The application enforces token-based authentication on all API routes and WebSoc
       "agentModels": {
         "antigravity": {
           "gemini": {
-            "defaultModel": "Gemini 3.8 Flash (Medium)",
-            "availableModels": ["Gemini 4 Neon (Low)", "Gemini 4 Neon (Medium)", "Gemini 4 Carbon (Medium)", "Gemini 4 Argon (Medium)", "Gemini 4 Hydrogen (Medium)", "Gemini 3.8 Flash (Medium)", "..."]
+            "defaultModel": "Gemini 4 Hydrogen (Medium)",
+            "availableModels": ["Gemini 4 Neon (Low)", "Gemini 4 Neon (Medium)", "Gemini 4 Carbon (Medium)", "Gemini 4 Argon (Medium)", "Gemini 4 Hydrogen (Medium)", "..."]
           },
           "other": {
             "defaultModel": "Claude Sonnet 5.5 (Medium)",
@@ -541,7 +541,7 @@ The application enforces token-based authentication on all API routes and WebSoc
 - **Secure Prompt Passing**: The Runner writes prompts to temporary files and stores the file path in `ARONDO_PROMPT_FILE`. Agent commands load the contents using quoted shell expansion `"$(< "$ARONDO_PROMPT_FILE")"`, so prompt contents are not interpreted as shell code. Claude, Codex, OpenCode, and Pi place `--` after all CLI options (and any Codex resume subcommand/session ID) and before the prompt to preserve messages beginning with a hyphen. This applies to fresh and resumed runs. The expanded prompt remains a process argument, subject to operating-system argument size limits and argument visibility. The UI "Show Prompt" panel displays the real resolved prompt instead of the original raw inputs.
 - **autoagent (Auto Mode)**: Automatically selects the best agent based on hourly and weekly quota availability retrieved from the runner, then optionally lets `automodel` choose the model/effort from the selected choice's allowed model options. New chat sessions default to using the Auto agent mode.
   - **Choices**:
-    - **Choice A**: Antigravity (`agy`) Gemini model group (Quota: `GeminiHourRemain`, `GeminiWeeklyRemain`; default fallback model configured in `agentModels.antigravity.gemini.defaultModel`, e.g. `Gemini 3.8 Flash (Medium)`)
+    - **Choice A**: Antigravity (`agy`) Gemini model group (Quota: `GeminiHourRemain`, `GeminiWeeklyRemain`; default fallback model configured in `agentModels.antigravity.gemini.defaultModel`, e.g. `Gemini 4 Hydrogen (Medium)`)
     - **Choice B**: Antigravity (`agy`) non-Gemini model group (Quota: `OtherHourRemain`, `OtherWeeklyRemain`; default fallback model configured in `agentModels.antigravity.other.defaultModel`, e.g. `Claude Sonnet 5.5 (Medium)`; model options are drawn from `agentModels.antigravity.other.availableModels`)
     - **Choice C**: Claude (`claude`) (Quota: `HourRemain`, `WeekRemain`; default fallback model configured in `agentModels.claude.defaultModel`, e.g. `opus`)
     - **Choice D**: Codex (`codex`) (Quota: `FiveHourRemain`, `WeeklyRemain`; default fallback model configured in `agentModels.codex.defaultModel`, e.g. `gpt-6-sol`)

@@ -366,7 +366,7 @@ test.describe('Automode Session Resume and Handoff Tests', () => {
       request,
       'A', 'B',
       'antigravity', 'antigravity',
-      'Gemini 3.8 Flash (Medium)', 'Gemini 3.8 Flash (Medium)',
+      'Gemini 4 Hydrogen (Medium)', 'Gemini 4 Hydrogen (Medium)',
       false,
       quotaPath
     );
@@ -377,7 +377,7 @@ test.describe('Automode Session Resume and Handoff Tests', () => {
       request,
       'A', 'C',
       'antigravity', 'antigravity',
-      'Gemini 3.8 Flash (Medium)', 'Gemini 3.8 Flash (Medium)',
+      'Gemini 4 Hydrogen (Medium)', 'Gemini 4 Hydrogen (Medium)',
       false,
       quotaPath
     );
@@ -436,7 +436,7 @@ test.describe('Automode Session Resume and Handoff Tests', () => {
       request,
       'A', 'C',
       'antigravity', 'antigravity',
-      'Gemini 3.8 Flash (Medium)', undefined,
+      'Gemini 4 Hydrogen (Medium)', undefined,
       false,
       quotaPath,
       '-locked'
@@ -462,7 +462,7 @@ function getQuotaForChoice(choiceId: 'A' | 'B' | 'C') {
       "Type": "antigravity",
       "Account": "arondo@gmail.com",
       "Plan": "Google AI Pro",
-      "DefaultModel": "Gemini 3.8 Flash (Medium)",
+      "DefaultModel": "Gemini 4 Hydrogen (Medium)",
       "GeminiWeeklyRemain": choiceId === 'A' ? 0.9 : 0.1,
       "GeminiWeeklyResetsAt": null,
       "GeminiHourRemain": 1.0,
@@ -740,7 +740,7 @@ async function runXXYXTest(
 
   const getAgentInfo = (choice: 'A' | 'B' | 'C') => {
     if (choice === 'C') return { agent: 'claude', model: undefined };
-    if (choice === 'A') return { agent: 'antigravity', model: 'Gemini 3.8 Flash (Medium)' };
+    if (choice === 'A') return { agent: 'antigravity', model: 'Gemini 4 Hydrogen (Medium)' };
     return { agent: 'antigravity', model: 'Claude Sonnet 5.5 (Medium)' };
   };
 

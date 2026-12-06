@@ -85,7 +85,7 @@ export const DEFAULT_AGENT_MODELS: AgentModelsConfig & { opencode: OpencodeModel
   },
   antigravity: {
     gemini: {
-      defaultModel: "Gemini 3.8 Flash (Medium)",
+      defaultModel: "Gemini 4 Hydrogen (Medium)",
       availableModels: [
         "Gemini 4 Neon (Low) # Frontier flagship with low thinking for quick queries",
         "Gemini 4 Neon (Medium) # Frontier flagship balanced for complex tasks and architecture",
@@ -104,9 +104,6 @@ export const DEFAULT_AGENT_MODELS: AgentModelsConfig & { opencode: OpencodeModel
         "Orchestrator (Neon) # Frontier planner with Neon and fast Hydrogen execution",
         "Orchestrator (Carbon) # Balanced planner with Carbon for end-to-end features",
         "Orchestrator (Argon) # Lightweight planner with Argon for rapid iterative tasks",
-        "Gemini 3.8 Flash (Low) # Fastest lightweight model with low thinking",
-        "Gemini 3.8 Flash (Medium) # Default fast, cost-effective option for light tasks",
-        "Gemini 3.8 Flash (High) # Flash model with high thinking for budget-friendly logic",
       ],
     },
     other: {

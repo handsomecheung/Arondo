@@ -39,6 +39,7 @@ test.describe('New Session Model Select UI & Logic', () => {
       { label: 'Low', selected: false },
       { label: 'Medium', selected: false },
       { label: 'High', selected: false },
+      { label: 'XHigh', selected: false },
     ]);
 
     // 2. Claude Code
@@ -96,7 +97,7 @@ test.describe('New Session Model Select UI & Logic', () => {
     expect(getFamilyDefaultModel('claude', 'opus')).toBe('opus');
     expect(getEffectiveModel('claude', undefined)).toBe('opus');
     expect(getEffectiveModel('codex', '')).toBe('gpt-6-sol');
-    expect(getEffectiveModel('antigravity', undefined)).toBe('Gemini 3.8 Flash');
+    expect(getEffectiveModel('antigravity', undefined)).toBe('Gemini 4 Hydrogen');
     expect(getEffectiveModel('claude', 'sonnet high')).toBe('sonnet high');
     expect(getEffectiveModel('auto', undefined)).toBe('');
     expect(getEffortChoices('antigravity', 'GPT-OSS 120B (Medium)')).toHaveLength(1);
@@ -180,10 +181,10 @@ test.describe('New Session Model Select UI & Logic', () => {
 
   test('resolveAgentType respects custom model option when provided', async () => {
     const agyResolved = await resolveAgentType('antigravity', [], {
-      model: 'Gemini 3.8 Flash (High)',
+      model: 'Gemini 4 Hydrogen (High)',
     });
     expect(agyResolved.agentType).toBe('antigravity');
-    expect(agyResolved.model).toBe('Gemini 3.8 Flash (High)');
+    expect(agyResolved.model).toBe('Gemini 4 Hydrogen (High)');
 
     const claudeResolved = await resolveAgentType('claude', [], {
       model: 'haiku',
@@ -223,7 +224,7 @@ test.describe('New Session Model Select UI & Logic', () => {
         data: {
           agentModels: {
             antigravity: {
-              gemini: { defaultModel: '', availableModels: ['Gemini 3.8 Flash (High)'] },
+              gemini: { defaultModel: '', availableModels: ['Gemini 4 Hydrogen (High)'] },
               other: { defaultModel: '', availableModels: ['Claude Sonnet 5.5 (Medium)'] },
             },
             claude: { defaultModel: '', availableModels: ['opus', 'sonnet'] },
