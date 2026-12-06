@@ -35,7 +35,7 @@ Review the agent's markdown response and visual Git diff, run validation scripts
 
 Arondo supports **Claude Code**, **Codex CLI**, **OpenCode**, **Antigravity CLI (`agy`)**, and **Pi**, with full conversation continuity (session resume) across turns.
 
-- **Auto Mode (`autoagent`)**: Automatically selects the best installed agent on the target Runner based on live subscription quota availability—filtering out exhausted quotas, prioritizing higher remaining weekly capacity relative to reset time, and holding back API-key-billed options as a fallback.
+- **Auto Mode (`autoagent`)**: Automatically selects the best installed agent on the target Runner based on live subscription quota availability—filtering out exhausted quotas and stale records (past reset or older than 24 hours), prioritizing higher remaining weekly capacity relative to reset time, and holding back API-key-billed options as a fallback.
 - **Dynamic Model & Effort Routing (`automodel`)**: When enabled with TypeSafe AI Jev System One (or standard LLM API keys), automatically selects the optimal model and reasoning/thinking effort for single-use tasks, and dynamically adjusts thinking effort on every turn in ongoing sessions.
 - **Quota Monitoring & Auto-Retry**: Tracks remaining quota across Runners and automatically schedules a retry when an agent hits a rate or quota limit.
 

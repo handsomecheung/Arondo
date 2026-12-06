@@ -103,10 +103,14 @@ test('OpenCode quota includes the monthly window and preserves unknown values', 
 
 test('Runner fetches OpenCode Go quota and serves all windows through the quota API', async ({ request }) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'arondo-opencode-'));
+  const nowSec = Math.floor(Date.now() / 1000);
+  const fiveHourResetAt = nowSec + 3 * 3600;
+  const weeklyResetAt = nowSec + 5 * 86400;
+  const monthlyResetAt = nowSec + 20 * 86400;
   const fixture = { data: { workspace: { id: 'org_opencode_test' }, go: {
-    rolling: { percent: 20, limited: false, resetsAt: 1793778908000 },
-    weekly: { percent: 30, limited: false, resetsAt: 1794182400000 },
-    monthly: { percent: 40, limited: false, resetsAt: 1796292553000 },
+    rolling: { percent: 20, limited: false, resetsAt: fiveHourResetAt * 1000 },
+    weekly: { percent: 30, limited: false, resetsAt: weeklyResetAt * 1000 },
+    monthly: { percent: 40, limited: false, resetsAt: monthlyResetAt * 1000 },
   } } };
   const integrations = { data: [{ id: 'opencode', connections: [{ type: 'credential', id: 'cred_test', label: 'Personal', method: 'oauth' }] }] };
   const runner = await setupOpencodeRunner(request, 'OpenCode quota runner', directory, fixture, integrations);
@@ -119,7 +123,7 @@ test('Runner fetches OpenCode Go quota and serves all windows through the quota 
     }).toMatchObject({
       Type: 'opencode', Account: 'org_opencode_test', Plan: 'Go',
       FiveHourRemain: 0.8, WeeklyRemain: 0.7, MonthlyRemain: 0.6,
-      FiveHourResetAt: 1793778908, WeeklyResetAt: 1794182400, MonthlyResetAt: 1796292553,
+      FiveHourResetAt: fiveHourResetAt, WeeklyResetAt: weeklyResetAt, MonthlyResetAt: monthlyResetAt,
     });
     const draft = await request.post('/api/sessions', { headers, data: {
       prompt: 'Choose a free model', agentType: 'claude', runnerId: runner.runnerId, noProject: true, isDraft: true, draftTrigger: 'manual', model: 'opus',

@@ -98,9 +98,10 @@ test('ranks OpenCode by weekly quota and deprioritizes a low 5-hour window', asy
 });
 
 test('uses the execution runner subscription rather than another runner quota', async () => {
+  const now = Math.floor(Date.now() / 1000);
   await writeQuota({
-    opencode_org_test_Go: { ...available, updatedAt: 1 },
-    opencode_org_other_Go: { ...available, Account: 'org_other', MonthlyRemain: 0, updatedAt: 2 },
+    opencode_org_test_Go: { ...available, updatedAt: now - 120 },
+    opencode_org_other_Go: { ...available, Account: 'org_other', MonthlyRemain: 0, updatedAt: now - 60 },
   });
   const ref = { Account: 'org_test', Plan: 'Go' };
   await expect(selectAgent(['opencode'], undefined, undefined, ref)).resolves.toMatchObject({ agentType: 'opencode' });

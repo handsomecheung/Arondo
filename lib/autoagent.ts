@@ -90,6 +90,11 @@ async function readQuota(): Promise<Record<string, QuotaEntry>> {
 
 const EXHAUSTED_QUOTA_THRESHOLD = 0.02;
 
+// A quota record stops describing the current window once its reset time has
+// passed, or when it is older than this. Stale records are treated as unknown
+// so they cannot outrank agents with fresh quota.
+const STALE_QUOTA_MAX_AGE_S = 24 * 60 * 60;
+
 export interface OpencodeQuotaRef {
   Account: string;
   Plan: string;
@@ -118,6 +123,8 @@ function getQuotaMetrics(entry?: QuotaEntry, group?: AgyQuotaGroup, agentType?: 
       weekRemain: null,
       resetsAt: null,
       monthRemain: null,
+      monthResetsAt: null,
+      updatedAt: null,
       isAPIKey: true,
     };
   }
@@ -127,6 +134,8 @@ function getQuotaMetrics(entry?: QuotaEntry, group?: AgyQuotaGroup, agentType?: 
       weekRemain: group === "other" ? entry.OtherWeeklyRemain ?? null : entry.GeminiWeeklyRemain ?? null,
       resetsAt: group === "other" ? entry.OtherWeeklyResetsAt ?? null : entry.GeminiWeeklyResetsAt ?? null,
       monthRemain: null,
+      monthResetsAt: null,
+      updatedAt: entry.updatedAt ?? null,
       isAPIKey: entry.IsAPIKey === true,
     };
   }
@@ -135,6 +144,8 @@ function getQuotaMetrics(entry?: QuotaEntry, group?: AgyQuotaGroup, agentType?: 
     weekRemain: entry?.Type === "claude" ? entry.WeekRemain ?? null : entry?.WeeklyRemain ?? null,
     resetsAt: entry?.Type === "claude" ? entry.WeekResetsAt ?? null : entry?.WeeklyResetAt ?? null,
     monthRemain: entry?.Type === "opencode" ? entry.MonthlyRemain ?? null : null,
+    monthResetsAt: entry?.Type === "opencode" ? entry.MonthlyResetAt ?? null : null,
+    updatedAt: entry?.updatedAt ?? null,
     isAPIKey: entry?.IsAPIKey === true,
   };
 }
@@ -145,6 +156,35 @@ function isExhausted(metrics: ReturnType<typeof getQuotaMetrics>): boolean {
     .some((remain) => remain !== null && remain <= EXHAUSTED_QUOTA_THRESHOLD + Number.EPSILON);
 }
 
+/**
+ * Returns why a quota record no longer describes the current window, or null
+ * when it is still usable. Verbatim collector values without `updatedAt` and
+ * without reset times are treated as fresh for backward compatibility.
+ */
+function getQuotaStaleReason(
+  metrics: ReturnType<typeof getQuotaMetrics>,
+  now = Math.floor(Date.now() / 1000),
+): string | null {
+  if (metrics.isAPIKey) return null;
+  if (metrics.resetsAt !== null && metrics.resetsAt <= now) {
+    return `weekly window reset at ${metrics.resetsAt} has already passed`;
+  }
+  if (metrics.monthRemain !== null && metrics.monthResetsAt !== null && metrics.monthResetsAt <= now) {
+    return `monthly window reset at ${metrics.monthResetsAt} has already passed`;
+  }
+  if (metrics.updatedAt !== null && now - metrics.updatedAt > STALE_QUOTA_MAX_AGE_S) {
+    return `record updated ${now - metrics.updatedAt}s ago (max ${STALE_QUOTA_MAX_AGE_S}s)`;
+  }
+  return null;
+}
+
+function isQuotaStale(
+  metrics: ReturnType<typeof getQuotaMetrics>,
+  now = Math.floor(Date.now() / 1000),
+): boolean {
+  return getQuotaStaleReason(metrics, now) !== null;
+}
+
 export function isOpencodeGoModel(model?: string): boolean {
   return /^opencode-go\/[^\s#]+(?:#[^\s#]+)?$/.test(model ?? "");
 }
@@ -153,14 +193,19 @@ function hasOpencodeSubscriptionQuota(entry?: QuotaEntry): boolean {
   if (entry?.Type !== "opencode" || entry.IsAPIKey || !/^go(?: plus| teams)?$/i.test(entry.Plan ?? "")) return false;
   const metrics = getQuotaMetrics(entry);
   return [metrics.hourRemain, metrics.weekRemain, metrics.monthRemain]
-    .every((remain) => typeof remain === "number" && Number.isFinite(remain)) && !isExhausted(metrics);
+    .every((remain) => typeof remain === "number" && Number.isFinite(remain))
+    && !isExhausted(metrics)
+    && !isQuotaStale(metrics);
 }
 
 export async function isAgentQuotaExhausted(agentType: ConcreteAgentType, group?: AgyQuotaGroup, opencodeQuotaRef?: OpencodeQuotaRef | null): Promise<boolean> {
   if (agentType === "pi") return false;
   const entry = getLatestQuotaByType(await readQuota(), opencodeQuotaRef).get(agentType);
   if (agentType === "opencode") return !hasOpencodeSubscriptionQuota(entry);
-  return isExhausted(getQuotaMetrics(entry, group, agentType));
+  const metrics = getQuotaMetrics(entry, group, agentType);
+  // Stale records are unusable for locking: release the lock so Auto Mode can
+  // pick a different agent with fresh quota.
+  return isExhausted(metrics) || isQuotaStale(metrics);
 }
 
 interface AgentChoice {
@@ -587,13 +632,26 @@ async function selectAgentFromQuota(
     return null;
   }
 
+  const now = Math.floor(Date.now() / 1000);
+
+  // Stale records no longer describe the current window. Keep them as
+  // unknown-quota fallbacks instead of letting an outdated remaining
+  // percentage (e.g. 93% left with a reset a year ago) outrank fresh agents.
+  const staleChoices = new Set<AgentChoice>();
+  for (const choice of eligibleChoices) {
+    const reason = getQuotaStaleReason(getMetrics(choice), now);
+    if (!reason) continue;
+    staleChoices.add(choice);
+    log(`[autoagent] Treating choice ${choice.id} (${choice.agentType}) as unknown quota: ${reason}`);
+  }
+
   const knownQuotaChoices = eligibleChoices.filter((choice) => {
     const { weekRemain, isAPIKey } = getMetrics(choice);
-    return !isAPIKey && weekRemain !== null;
+    return !isAPIKey && weekRemain !== null && !staleChoices.has(choice);
   });
   const unknownQuotaChoices = eligibleChoices.filter((choice) => {
     const { weekRemain, isAPIKey } = getMetrics(choice);
-    return !isAPIKey && weekRemain === null;
+    return !isAPIKey && (weekRemain === null || staleChoices.has(choice));
   });
   const apiKeyChoices = eligibleChoices.filter((choice) => getMetrics(choice).isAPIKey);
 
@@ -619,7 +677,6 @@ async function selectAgentFromQuota(
   }
 
   // Step 1: Filter known-quota choices where HourRemain < 0.15.
-  const now = Math.floor(Date.now() / 1000);
   const lowQuotaChoices: AgentChoice[] = [];
   const normalChoices: AgentChoice[] = [];
 
@@ -670,8 +727,15 @@ async function selectAgentFromQuota(
   ];
 
   if (preferredAgentType) {
-    const sameAgentCandidates = candidateAgents.filter((c) => c.agentType === preferredAgentType);
-    const otherAgentCandidates = candidateAgents.filter((c) => c.agentType !== preferredAgentType);
+    // Do not re-promote a stale record of the previously locked agent; that is
+    // exactly what kept expired Codex plans winning Auto Mode. Fresh (and
+    // unknown-but-not-stale) choices keep the existing same-agent priority.
+    const sameAgentCandidates = candidateAgents.filter(
+      (c) => c.agentType === preferredAgentType && !staleChoices.has(c),
+    );
+    const otherAgentCandidates = candidateAgents.filter(
+      (c) => c.agentType !== preferredAgentType || staleChoices.has(c),
+    );
     if (sameAgentCandidates.length > 0) {
       candidateAgents = [...sameAgentCandidates, ...otherAgentCandidates];
       log(`[autoagent] Prioritized choices within current agent ${preferredAgentType}: [${sameAgentCandidates.map((c) => c.id).join(", ")}]`);
@@ -691,8 +755,9 @@ async function selectAgentFromQuota(
 }
 
 /**
- * Quota retries require a non-exhausted weekly window and at least 15% hourly
- * quota when known. Unknown quota remains available to avoid blocking forever.
+ * Quota retries require a non-exhausted, non-stale weekly window and at least
+ * 15% hourly quota when known. Records with no data at all remain available to
+ * avoid blocking forever, but stale records (past reset or too old) do not.
  */
 export async function isQuotaAvailable(
   agentType?: ConcreteAgentType,
@@ -703,6 +768,7 @@ export async function isQuotaAvailable(
   const latest = getLatestQuotaByType(await readQuota(), opencodeQuotaRef);
   if (agentType === "opencode" && !hasOpencodeSubscriptionQuota(latest.get("opencode"))) return false;
   if (latest.size === 0) return true;
+  const now = Math.floor(Date.now() / 1000);
   const relevant = agentType ? [latest.get(agentType)] : [...latest.values()];
   return relevant.some((entry) => {
     if (entry?.Type === "opencode" && !hasOpencodeSubscriptionQuota(entry)) return false;
@@ -713,7 +779,9 @@ export async function isQuotaAvailable(
       : [undefined];
     return groups.some((group) => {
       const metrics = getQuotaMetrics(entry, group, entry?.Type);
-      return !isExhausted(metrics) && (metrics.isAPIKey || (metrics.hourRemain ?? 1) >= 0.15);
+      return !isExhausted(metrics)
+        && !isQuotaStale(metrics, now)
+        && (metrics.isAPIKey || (metrics.hourRemain ?? 1) >= 0.15);
     });
   });
 }

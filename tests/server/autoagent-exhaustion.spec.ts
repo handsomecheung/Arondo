@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'fs/promises';
 import path from 'path';
-import { isQuotaAvailable, selectAgent } from '../../lib/autoagent';
+import { isAgentQuotaExhausted, isQuotaAvailable, selectAgent } from '../../lib/autoagent';
 import { resolveAgentType } from '../../lib/agents';
 import { setupRunner, teardownRunner } from './resume/resume.helper';
 
@@ -143,10 +143,99 @@ test('prioritizes alternative groups within the same agent over switching to ano
 });
 
 test('quota recovery uses the latest record rather than older available quota', async () => {
+  const now = Math.floor(Date.now() / 1000);
   await writeQuota({
-    old: { Type: 'codex', FiveHourRemain: 1, WeeklyRemain: 1, updatedAt: 1 },
-    latest: { Type: 'codex', FiveHourRemain: 1, WeeklyRemain: 0.02, updatedAt: 2 },
+    old: { Type: 'codex', FiveHourRemain: 1, WeeklyRemain: 1, updatedAt: now - 120 },
+    latest: { Type: 'codex', FiveHourRemain: 1, WeeklyRemain: 0.02, updatedAt: now - 60 },
   });
+  await expect(isQuotaAvailable('codex')).resolves.toBe(false);
+});
+
+test('ignores a Codex record whose weekly reset is already in the past', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  await writeQuota({
+    codex: {
+      Type: 'codex', FiveHourRemain: 1, WeeklyRemain: 0.93,
+      WeeklyResetAt: now - 30 * 86400,
+      updatedAt: now - 40 * 86400,
+    },
+    claude: {
+      Type: 'claude', HourRemain: 1, WeekRemain: 0.5,
+      WeekResetsAt: now + 5 * 86400,
+      updatedAt: now - 60,
+    },
+  });
+  const logs: string[] = [];
+  await expect(selectAgent(['codex', 'claude'], (text) => { logs.push(text); }))
+    .resolves.toMatchObject({ agentType: 'claude' });
+  expect(logs.join('')).toContain('Treating choice D (codex) as unknown quota');
+  expect(logs.join('')).toContain('weekly window reset');
+});
+
+test('ignores a quota record older than the max age even with an upcoming reset', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  await writeQuota({
+    codex: {
+      Type: 'codex', FiveHourRemain: 1, WeeklyRemain: 0.95,
+      WeeklyResetAt: now + 3 * 86400,
+      updatedAt: now - 2 * 86400,
+    },
+    claude: {
+      Type: 'claude', HourRemain: 1, WeekRemain: 0.3,
+      WeekResetsAt: now + 4 * 86400,
+      updatedAt: now - 60,
+    },
+  });
+  const logs: string[] = [];
+  await expect(selectAgent(['codex', 'claude'], (text) => { logs.push(text); }))
+    .resolves.toMatchObject({ agentType: 'claude' });
+  expect(logs.join('')).toContain('record updated');
+});
+
+test('keeps a stale record as an unknown fallback when no fresh quota exists', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  await writeQuota({
+    codex: {
+      Type: 'codex', FiveHourRemain: 1, WeeklyRemain: 0.93,
+      WeeklyResetAt: now - 86400,
+      updatedAt: now - 40 * 86400,
+    },
+  });
+  await expect(selectAgent(['codex'])).resolves.toMatchObject({ agentType: 'codex' });
+});
+
+test('releases a lock on an agent whose quota record is stale', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  await writeQuota({
+    codex: {
+      Type: 'codex', FiveHourRemain: 1, WeeklyRemain: 0.93,
+      WeeklyResetAt: now - 86400,
+      updatedAt: now - 40 * 86400,
+    },
+    claude: {
+      Type: 'claude', HourRemain: 1, WeekRemain: 0.5,
+      WeekResetsAt: now + 5 * 86400,
+      updatedAt: now - 60,
+    },
+  });
+  const logs: string[] = [];
+  await expect(resolveAgentType('auto', ['codex', 'claude'], {
+    lockedAgent: { agentType: 'codex' },
+    autoagentLog: (text) => { logs.push(text); },
+  })).resolves.toMatchObject({ agentType: 'claude' });
+  expect(logs.join('')).toContain('"lockedAgentExhausted": true');
+});
+
+test('reports stale quota as exhausted and unavailable', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  await writeQuota({
+    codex: {
+      Type: 'codex', FiveHourRemain: 1, WeeklyRemain: 0.93,
+      WeeklyResetAt: now - 86400,
+      updatedAt: now - 40 * 86400,
+    },
+  });
+  await expect(isAgentQuotaExhausted('codex')).resolves.toBe(true);
   await expect(isQuotaAvailable('codex')).resolves.toBe(false);
 });
 

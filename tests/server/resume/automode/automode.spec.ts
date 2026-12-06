@@ -89,12 +89,13 @@ test.describe('Automode Session Resume and Handoff Tests', () => {
   });
 
   test('persists quota ranking and locked agy group overrides in the autoagent log', async () => {
+    const updatedAt = Math.floor(Date.now() / 1000);
     await fs.writeFile(quotaPath, JSON.stringify({
       agy: {
         Type: 'antigravity',
         GeminiHourRemain: 0.8, GeminiWeeklyRemain: 0.9, GeminiWeeklyResetsAt: null,
         OtherHourRemain: 0.1, OtherWeeklyRemain: 0.1, OtherWeeklyResetsAt: null,
-        updatedAt: 123,
+        updatedAt,
       },
     }));
     const sessionId = crypto.randomUUID();
@@ -106,7 +107,7 @@ test.describe('Automode Session Resume and Handoff Tests', () => {
       });
       expect(resolved?.agyQuotaGroup).toBe('other');
       const log = await fs.readFile(path.join(CONFIG_DIR, 'sessions', sessionId, 'logs', `${messageId}.autoagent.log`), 'utf-8');
-      expect(log).toContain('"updatedAt": 123');
+      expect(log).toContain(`"updatedAt": ${updatedAt}`);
       expect(log).toContain('"latestEntryByType"');
       expect(log).toContain('Low quota choices (<0.15) = [B]');
       expect(log).toContain('Step 2 Scoring: Choice A');
