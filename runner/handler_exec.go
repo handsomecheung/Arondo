@@ -144,7 +144,7 @@ func (h *Handler) handleExecAgent(msg *Message) {
 		return
 	}
 
-	logInfof("started agent task %s (pid=%d): %s", req.TaskID, pid, req.Command)
+	logDebugf("started agent task %s (pid=%d): %s", req.TaskID, pid, req.Command)
 	h.sendResponse(msg.ID, execStartResponse{OK: true, TaskID: req.TaskID, PID: pid})
 }
 
