@@ -66,7 +66,32 @@ func formatRunnerLastSeen(lastSeenAt int64) string {
 	if lastSeenAt <= 0 {
 		return ""
 	}
-	return time.UnixMilli(lastSeenAt).Local().Format("2006-01-02 15:04:05 MST")
+	seen := time.UnixMilli(lastSeenAt)
+	return fmt.Sprintf("%s (%s)", formatRelativeTime(seen), seen.Local().Format("2006-01-02 15:04 MST"))
+}
+
+func formatRunnerUptime(connectedAt int64) string {
+	if connectedAt <= 0 {
+		return ""
+	}
+	return shortDuration(time.Since(time.UnixMilli(connectedAt)))
+}
+
+func runnerDisplayName(r runner) string {
+	if r.Name != "" {
+		return r.Name
+	}
+	if r.Hostname != "" {
+		return r.Hostname
+	}
+	return r.ID
+}
+
+func runnerStatusLabel(connected bool) string {
+	if connected {
+		return colorize("[connected]", colorGreen)
+	}
+	return colorize("[offline]", colorDim)
 }
 
 func getRunners(c *client, args getRunnersArguments) error {
@@ -96,23 +121,24 @@ func getRunners(c *client, args getRunnersArguments) error {
 		fmt.Println("no runners")
 		return nil
 	}
+	connected := 0
+	for _, r := range filtered {
+		if r.Connected {
+			connected++
+		}
+	}
+	fmt.Printf("%d runner(s): %d connected, %d offline\n", len(filtered), connected, len(filtered)-connected)
 	for index, r := range filtered {
 		if index > 0 {
 			fmt.Println()
 		}
-		status := "offline"
-		if r.Connected {
-			status = "connected"
+		display := runnerDisplayName(r)
+		if display == r.ID {
+			fmt.Printf("runner: %s %s\n", display, runnerStatusLabel(r.Connected))
+		} else {
+			fmt.Printf("runner: %s (%s) %s\n", display, r.ID, runnerStatusLabel(r.Connected))
 		}
-		display := r.Hostname
-		if display == "" {
-			display = r.Name
-		}
-		fmt.Printf("runner: %s (%s) [%s]\n", display, r.ID, status)
-		if r.Name != "" && r.Name != r.Hostname {
-			fmt.Printf("  name:      %s\n", r.Name)
-		}
-		if r.Hostname != "" {
+		if r.Hostname != "" && r.Hostname != display {
 			fmt.Printf("  hostname:  %s\n", r.Hostname)
 		}
 		if r.OS != "" || r.Arch != "" {
@@ -126,6 +152,9 @@ func getRunners(c *client, args getRunnersArguments) error {
 		}
 		if len(r.Agents) > 0 {
 			fmt.Printf("  agents:    %s\n", strings.Join(r.Agents, ", "))
+		}
+		if uptime := formatRunnerUptime(r.ConnectedAt); uptime != "" && r.Connected {
+			fmt.Printf("  uptime:    %s\n", uptime)
 		}
 		if lastSeen := formatRunnerLastSeen(r.LastSeenAt); lastSeen != "" {
 			fmt.Printf("  last seen: %s\n", lastSeen)

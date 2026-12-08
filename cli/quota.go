@@ -5,11 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 )
 
 const getQuotaUsage = `List the recorded quota usage for all accessible runners.
+
+Plain output renders remaining quota ratios as progress bars. Use --output json
+to read the raw values.
 
 Usage:
   cli/arondo-cli get-quota \
@@ -81,30 +85,35 @@ func humanReadableQuotaValue(key string, value any) any {
 	if !strings.HasSuffix(key, "At") || value == nil {
 		return value
 	}
-	var t time.Time
-	switch v := value.(type) {
-	case float64:
-		t = timeFromQuotaTimestamp(int64(v))
-	case int64:
-		t = timeFromQuotaTimestamp(v)
-	case int:
-		t = timeFromQuotaTimestamp(int64(v))
-	case json.Number:
-		parsed, err := v.Int64()
-		if err != nil {
-			return value
-		}
-		t = timeFromQuotaTimestamp(parsed)
-	case string:
-		parsed, err := time.Parse(time.RFC3339, v)
-		if err != nil {
-			return value
-		}
-		t = parsed
-	default:
+	t, ok := quotaTimeFromValue(value)
+	if !ok {
 		return value
 	}
 	return t.Local().Format("2006-01-02 15:04:05 MST")
+}
+
+func quotaTimeFromValue(value any) (time.Time, bool) {
+	switch v := value.(type) {
+	case float64:
+		return timeFromQuotaTimestamp(int64(v)), true
+	case int64:
+		return timeFromQuotaTimestamp(v), true
+	case int:
+		return timeFromQuotaTimestamp(int64(v)), true
+	case json.Number:
+		parsed, err := v.Int64()
+		if err != nil {
+			return time.Time{}, false
+		}
+		return timeFromQuotaTimestamp(parsed), true
+	case string:
+		parsed, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			return time.Time{}, false
+		}
+		return parsed, true
+	}
+	return time.Time{}, false
 }
 
 func timeFromQuotaTimestamp(value int64) time.Time {
@@ -138,6 +147,88 @@ func (c *client) updateQuota() (map[string]any, error) {
 	return result, c.request(http.MethodPost, "/api/agents/quota", map[string]any{}, &result)
 }
 
+type quotaMetric struct {
+	label, remainKey, resetKey string
+}
+
+var quotaMetrics = []quotaMetric{
+	{"Hour", "HourRemain", "HourResetAt"},
+	{"Week", "WeekRemain", "WeekResetsAt"},
+	{"5-Hour", "FiveHourRemain", "FiveHourResetAt"},
+	{"Weekly", "WeeklyRemain", "WeeklyResetAt"},
+	{"Monthly", "MonthlyRemain", "MonthlyResetAt"},
+	{"Gemini Hour", "GeminiHourRemain", "GeminiHourResetsAt"},
+	{"Gemini Weekly", "GeminiWeeklyRemain", "GeminiWeeklyResetsAt"},
+	{"Other Hour", "OtherHourRemain", "OtherHourResetsAt"},
+	{"Other Weekly", "OtherWeeklyRemain", "OtherWeeklyResetsAt"},
+}
+
+func quotaMetricsFor(quota map[string]any) []quotaMetric {
+	metrics := make([]quotaMetric, 0, len(quota))
+	seen := map[string]bool{}
+	for _, metric := range quotaMetrics {
+		if _, ok := quota[metric.remainKey]; ok {
+			metrics = append(metrics, metric)
+			seen[metric.remainKey] = true
+		}
+	}
+	var extra []string
+	for key := range quota {
+		if strings.HasSuffix(key, "Remain") && !seen[key] {
+			extra = append(extra, key)
+		}
+	}
+	sort.Strings(extra)
+	for _, key := range extra {
+		metrics = append(metrics, quotaMetric{
+			label:     strings.TrimSuffix(key, "Remain"),
+			remainKey: key,
+			resetKey:  strings.TrimSuffix(key, "Remain") + "ResetAt",
+		})
+	}
+	return metrics
+}
+
+func printQuotaBlock(quota map[string]any) {
+	var meta []string
+	for _, key := range []string{"Plan", "Account", "DefaultModel"} {
+		if value, ok := quota[key].(string); ok && value != "" {
+			meta = append(meta, value)
+		}
+	}
+	if len(meta) > 0 {
+		fmt.Printf("    %s\n", colorize(strings.Join(meta, " · "), colorDim))
+	}
+
+	metrics := quotaMetricsFor(quota)
+	if len(metrics) == 0 {
+		if isAPIKey, _ := quota["IsAPIKey"].(bool); isAPIKey {
+			fmt.Println("    API key billing; no quota windows")
+		}
+		return
+	}
+	labelWidth := 0
+	for _, metric := range metrics {
+		if width := len(metric.label); width > labelWidth {
+			labelWidth = width
+		}
+	}
+	for _, metric := range metrics {
+		value := quota[metric.remainKey]
+		label := fmt.Sprintf("%-*s", labelWidth, metric.label)
+		remain, ok := quotaNumber(value)
+		if !ok {
+			fmt.Printf("    %s  %s  no data\n", label, strings.Repeat("░", quotaBarWidth))
+			continue
+		}
+		line := fmt.Sprintf("    %s  %s", label, renderQuotaBar(remain))
+		if reset := formatQuotaReset(quota[metric.resetKey]); reset != "" {
+			line += "  " + reset
+		}
+		fmt.Println(line)
+	}
+}
+
 func getQuota(c *client, args quotaArguments) error {
 	runners, err := c.listRunners()
 	if err != nil {
@@ -155,31 +246,52 @@ func getQuota(c *client, args quotaArguments) error {
 		if err != nil {
 			return err
 		}
-		for agentType, quota := range quotas {
-			quotas[agentType] = humanReadableQuotaTimes(quota)
-		}
 		reports = append(reports, quotaReport{RunnerID: runner.ID, Hostname: runner.Hostname, Connected: runner.Connected, Quotas: quotas})
 	}
 	if args.output == "json" {
-		pretty, _ := json.MarshalIndent(reports, "", "  ")
+		humanized := make([]quotaReport, 0, len(reports))
+		for _, report := range reports {
+			copied := quotaReport{RunnerID: report.RunnerID, Hostname: report.Hostname, Connected: report.Connected}
+			copied.Quotas = make(map[string]map[string]any, len(report.Quotas))
+			for agentType, quota := range report.Quotas {
+				if quota == nil {
+					copied.Quotas[agentType] = nil
+					continue
+				}
+				copied.Quotas[agentType] = humanReadableQuotaTimes(quota)
+			}
+			humanized = append(humanized, copied)
+		}
+		pretty, _ := json.MarshalIndent(humanized, "", "  ")
 		fmt.Println(string(pretty))
 		return nil
 	}
-	for _, report := range reports {
-		connectedStr := "disconnected"
-		if report.Connected {
-			connectedStr = "connected"
+	for index, report := range reports {
+		if index > 0 {
+			fmt.Println()
 		}
-		fmt.Printf("runner: %s (%s) [%s]\n", report.Hostname, report.RunnerID, connectedStr)
-		if len(report.Quotas) == 0 {
+		status := colorize("[offline]", colorDim)
+		if report.Connected {
+			status = colorize("[connected]", colorGreen)
+		}
+		fmt.Printf("runner: %s (%s) %s\n", report.Hostname, report.RunnerID, status)
+		agentTypes := make([]string, 0, len(report.Quotas))
+		for agentType, quota := range report.Quotas {
+			if quota != nil {
+				agentTypes = append(agentTypes, agentType)
+			}
+		}
+		if len(agentTypes) == 0 {
 			fmt.Println("  no quota data")
 			continue
 		}
-		for agentType, quota := range report.Quotas {
-			fmt.Printf("  %s:\n", agentType)
-			for key, val := range quota {
-				fmt.Printf("    %s: %v\n", key, val)
+		sort.Strings(agentTypes)
+		for agentIndex, agentType := range agentTypes {
+			if agentIndex > 0 {
+				fmt.Println()
 			}
+			fmt.Printf("  %s\n", agentType)
+			printQuotaBlock(report.Quotas[agentType])
 		}
 	}
 	return nil
