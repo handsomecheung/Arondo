@@ -1,11 +1,11 @@
 ---
 name: arondo-cli
-description: Delegate tasks to an AI agent, run fast categorical decisions with Jev System One, or inspect runner and quota status through Arondo CLI when a reachable Arondo server and Runner should perform the work. Use for creating, continuing, and collecting results from remote agent sessions; not for direct local model CLIs.
+description: Delegate tasks to an AI agent, ask the Gen Main Agent to plan and delegate work, run fast categorical decisions with Jev System One, or inspect runner and quota status through Arondo CLI when a reachable Arondo server and Runner should perform the work. Use for creating, continuing, and collecting results from remote agent sessions; not for direct local model CLIs.
 ---
 
 # Arondo CLI
 
-Use `arondo-cli` (or `cli/arondo-cli` when working inside an Arondo checkout) to interact with an Arondo server: delegate bounded tasks to remote AI coding agents with `send`, execute fast categorical classifications without a runner using `decide`, or inspect runner and session status with read-only commands.
+Use `arondo-cli` (or `cli/arondo-cli` when working inside an Arondo checkout) to interact with an Arondo server: ask the Gen Main Agent to plan and delegate with `gen`, delegate bounded tasks to remote AI coding agents with `send`, execute fast categorical classifications without a runner using `decide`, or inspect runner and session status with read-only commands.
 
 ## Before delegation
 
@@ -141,6 +141,26 @@ cat payload.json | arondo-cli decide
 - **Server-Side Execution**: Runs directly on the server via `TYPESAFE_API_KEY` (in ~180ms) without requiring a connected runner or git repository.
 - **Ephemeral & Web-Clean**: Automatically runs with `--automation` and `--once` semantics.
 - **Output**: Formatted plain text by default, or structured JSON when using `--output json`. JSON output includes `decisionAnswers`, the native Jev answer map with choices, probabilities, and confidence values.
+
+## Gen Main Agent (`gen`)
+
+Ask the Gen Main Agent to infer the target project and delegate the work to a Sub Agent. `gen` shares the same conversation and memory as the web Gen tab for the same client token, so it can continue prior context.
+
+```bash
+# Delegate a task and wait for the Sub Agent to finish (default)
+arondo-cli gen "Fix the failing tests in the checkout project"
+
+# Dispatch only, then return immediately
+arondo-cli gen --no-wait "Refactor the auth middleware"
+
+# Print the Gen conversation and memory
+arondo-cli gen
+```
+
+- **Inference, not explicit targeting**: Unlike `send`, `gen` does not accept `--path` or `--agent`; the Gen orchestrator chooses the project, Runner, agent, and model. Use `--runner-id` or `--runner-name` to restrict inference to one Runner.
+- **Waiting**: The default blocks, polls `/api/gen` every `--poll-interval` seconds (default 3), and exits after the Sub Agent reaches `done`, `error`, or `stopped`. `--timeout` defaults to 600 seconds. Use `--no-wait` to return after dispatch and rerun `arondo-cli gen` later to read the reply.
+- **Output**: Plain mode prints the Gen messages and the final Sub Agent reply; `--output json` returns `genMessageId`, `subSessionId`, `status`, `subAgent`, and `reply` (or the full `{messages, memory}` state when no message is provided). A failed or stopped Sub Agent exits nonzero.
+- **Follow-up in the Sub Agent session**: The returned `subSessionId` can be inspected with `arondo-cli get-messages --session-id <subSessionId>`.
 
 ## Inspection & Diagnostic Commands
 

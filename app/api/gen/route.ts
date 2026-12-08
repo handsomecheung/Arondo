@@ -31,7 +31,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "message is required" }, { status: 400 });
   }
 
-  const result = await handleUserGenMessage(message, token);
+  const runnerId = typeof body?.runnerId === "string" && body.runnerId.trim() ? body.runnerId.trim() : undefined;
+  const result = await handleUserGenMessage(message, token, { runnerId });
   if (!result.ok) {
     return NextResponse.json({ error: result.error || "Failed to process message" }, { status: 400 });
   }

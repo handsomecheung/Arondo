@@ -11,7 +11,6 @@ import {
   getSessionLog,
   isGenSubSessionId,
   type Session,
-  type Project,
 } from "../store";
 import { dispatchCreateSession, dispatchFollowupMessage } from "../session-actions";
 import { getAnyLlmConfig } from "../llm/config";
@@ -50,7 +49,7 @@ const GenCompletionReplySchema = z.object({
   memoryFactsToAdd: z.array(z.string()).optional(),
 });
 
-async function getAccessibleContext(token: string | null): Promise<AccessibleContext> {
+async function getAccessibleContext(token: string | null, runnerHintId?: string): Promise<AccessibleContext> {
   const [allRunners, allProjects] = await Promise.all([
     runnerManager.getAllKnownRunners(),
     getProjects(),
@@ -59,6 +58,7 @@ async function getAccessibleContext(token: string | null): Promise<AccessibleCon
   const connectedRunners: AccessibleContext["runners"] = [];
   for (const r of allRunners) {
     if (!r.connected) continue;
+    if (runnerHintId && r.id !== runnerHintId) continue;
     if (await runnerManager.isTokenAllowedForRunner(r, token)) {
       connectedRunners.push({
         id: r.id,
@@ -147,6 +147,7 @@ async function compactGenMemoryIfNeeded(
 export async function handleUserGenMessage(
   content: string,
   token: string | null,
+  options?: { runnerId?: string },
 ): Promise<{ ok: boolean; error?: string; userMessage?: GenMessage; genMessage?: GenMessage }> {
   let tokenUuid: string | undefined;
   let userName: string | undefined;
@@ -174,6 +175,11 @@ export async function handleUserGenMessage(
     return { ok: false, error: "Message is required" };
   }
 
+  const ctx = await getAccessibleContext(token, options?.runnerId);
+  if (options?.runnerId && !ctx.runners.some((r) => r.id === options.runnerId)) {
+    return { ok: false, error: `Runner ${options.runnerId} is not available to this client` };
+  }
+
   const userMessage = await addGenMessage({
     role: "user",
     content: trimmed,
@@ -183,10 +189,9 @@ export async function handleUserGenMessage(
   }, tokenUuid);
   broadcastGenUpdate(tokenUuid);
 
-  const [allMessages, memory, ctx] = await Promise.all([
+  const [allMessages, memory] = await Promise.all([
     getGenMessages(tokenUuid),
     getGenMemory(tokenUuid),
-    getAccessibleContext(token),
   ]);
 
   const recentMessages = allMessages.slice(-RECENT_MESSAGE_WINDOW);

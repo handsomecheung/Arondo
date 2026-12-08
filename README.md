@@ -186,6 +186,12 @@ cli/arondo-cli send --runner-id <runner_id> --free-first "Fix the failing test"
 # Run fast categorical decisions via TypeSafe AI Jev System One
 cli/arondo-cli decide '{"questions":{"is_urgent":{"type":"noul","instructions":"Conveys urgency"}}}'
 
+# Ask the Gen Main Agent to plan and delegate a task, then wait for the Sub Agent.
+# The CLI shares the same Gen conversation and memory as the web Gen tab for this token.
+cli/arondo-cli gen "Fix the failing tests in the checkout project"
+cli/arondo-cli gen --no-wait "Refactor the auth middleware"
+cli/arondo-cli gen  # print the Gen conversation and memory
+
 # Inspect runners (including offline), available agents, and quotas.
 # Plain output is human-readable and renders quota ratios as progress bars;
 # add --output json for raw values.
