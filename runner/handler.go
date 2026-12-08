@@ -46,6 +46,8 @@ func (h *Handler) handleRequest(msg *Message) {
 		h.handleFsMkdir(msg)
 	case "fs.read":
 		h.handleFsRead(msg)
+	case "fs.search":
+		h.handleFsSearch(msg)
 	case "fs.infos":
 		h.handleFsInfos(msg)
 	case "fs.upload":

@@ -1,4 +1,11 @@
-import { generateObject } from "ai";
+import {
+  generateObject,
+  generateText,
+  hasToolCall,
+  stepCountIs,
+  tool,
+  type LanguageModel,
+} from "ai";
 import { z } from "zod";
 import {
   getSession,
@@ -11,8 +18,11 @@ import { getAnyLlmConfig } from "../llm/config";
 import { createLlmModel } from "../llm/model";
 import { stripAnsi } from "../ansi";
 import type { GenMessage, GenMemory } from "./store";
+import { createGenRunnerTools } from "./tools";
 
 export const MAX_SUB_SESSION_REUSE_IDLE_MS = 6 * 60 * 60 * 1000;
+const MAX_GEN_TOOL_STEPS = 8;
+const GEN_DECISION_TIMEOUT_MS = 60_000;
 
 export const GenDecisionSchema = z.object({
   action: z.enum(["ask_user", "delegate_agent", "direct_reply"]),
@@ -372,23 +382,31 @@ export function buildHeuristicDecision(
   };
 }
 
+export interface DecideGenActionOptions {
+  model?: LanguageModel;
+}
+
 export async function decideGenAction(
   userText: string,
   ctx: AccessibleContext,
   memory: GenMemory,
   recentMessages: GenMessage[],
+  options?: DecideGenActionOptions,
 ): Promise<z.infer<typeof GenDecisionSchema>> {
   if (ctx.runners.length === 0) {
     return buildHeuristicDecision(userText, ctx, memory, recentMessages);
   }
 
-  const llmConfig = getAnyLlmConfig(20_000);
-  if (!llmConfig) {
-    return buildHeuristicDecision(userText, ctx, memory, recentMessages);
+  let model = options?.model;
+  if (!model) {
+    const llmConfig = getAnyLlmConfig(GEN_DECISION_TIMEOUT_MS);
+    if (!llmConfig) {
+      return buildHeuristicDecision(userText, ctx, memory, recentMessages);
+    }
+    model = createLlmModel(llmConfig.provider, llmConfig.model, llmConfig.apiKey);
   }
 
   try {
-    const model = createLlmModel(llmConfig.provider, llmConfig.model, llmConfig.apiKey);
     const historyText = recentMessages
       .map((m) => {
         const subInfo = m.subAgent
@@ -400,15 +418,20 @@ export async function decideGenAction(
 
     const prompt = [
       "You are Gen, the built-in Main Agent orchestrator in Arondo.",
-      "Your role is to coordinate tasks and delegate execution to a Sub Agent on a connected Runner.",
+      "Your role is to understand the user's request, inspect relevant project files or Git state on connected Runners when helpful, and either answer directly (for read-only inspection/conversation), ask for clarification, or delegate execution to a Sub Agent.",
+      "",
+      "Available Read-Only Runner Tools:",
+      "- `list_files`, `read_file`, `search_code`, `git_status`, `git_diff`, `git_log` let you inspect files and Git state on any Runner in Available Connected Runners.",
+      "- Always finish by calling `submit_decision` with your final structured decision.",
       "",
       "Rules:",
       "1. Determine whether the user's request targets a specific Project from the Available Projects list, or requires no project (`noProject: true`, e.g., general questions, standalone scripts, or tasks unrelated to local repositories). If the user is following up on the recent task without repeating the project name, infer the same Project (or `noProject`) from the recent conversation.",
-      "2. If the user's request likely targets a repository/project, and it is ambiguous which project they mean (e.g., multiple projects exist and neither the message nor recent context/memory clearly identifies one), set `action: \"ask_user\"` and ask the user in `messageToUser` to clarify which Project (or No Project) to use.",
-      "3. If the target Project (or `noProject: true`) is clear, set `action: \"delegate_agent\"`, populate `runnerId`, `repoPath` (when `noProject` is false), `noProject`, and write a clear, self-contained `subAgentPrompt` for the Sub Agent.",
-      "4. Session Continuity (`continuePreviousSession`): Different Projects never share a session (`continuePreviousSession: false`). When delegating to the SAME Project (or both `noProject: true`) as a recent Sub-Agent run, set `continuePreviousSession: true` if the user's request is part of the same fix, iterative refinement, debugging, test update, commit, or related follow-up. Set `continuePreviousSession: false` if the user switches to an unrelated feature/task or explicitly asks for a new session/task.",
-      "5. If the user is just greeting you or asking about your memory/status without needing a Sub Agent, set `action: \"direct_reply\"`.",
-      "6. Respond in the same language the user used.",
+      "2. Use your read-only Runner tools before calling `submit_decision` when inspecting the project helps you understand the codebase, verify file paths/architecture/dependencies, check current Git state, or answer a read-only code/status question accurately. Keep inspections targeted and efficient.",
+      "3. If the user's request likely targets a repository/project, and it is ambiguous which project they mean (e.g., multiple projects exist and neither the message, recent context/memory, nor a unique file/symbol match identifies one), call `submit_decision` with `action: \"ask_user\"` and ask the user in `messageToUser` to clarify which Project (or No Project) to use.",
+      "4. Your Runner tools are strictly read-only. For any task requiring file modifications, running tests/builds/scripts, Git commits, or deep multi-file investigation, set `action: \"delegate_agent\"`, populate `runnerId`, `repoPath` (when `noProject` is false), `noProject`, and write a clear, self-contained `subAgentPrompt` grounded in the concrete file paths, symbols, and context you observed.",
+      "5. Session Continuity (`continuePreviousSession`): Different Projects never share a session (`continuePreviousSession: false`). When delegating to the SAME Project (or both `noProject: true`) as a recent Sub-Agent run, set `continuePreviousSession: true` if the user's request is part of the same fix, iterative refinement, debugging, test update, commit, or related follow-up. Set `continuePreviousSession: false` if the user switches to an unrelated feature/task or explicitly asks for a new session/task.",
+      "6. If the user is greeting you, asking about your memory/status, or asking a read-only question about a known project that you already answered accurately using your read-only tools, set `action: \"direct_reply\"`. Only cite file paths, symbol names, and outputs you directly observed from tools or context.",
+      "7. Respond in the same language the user used.",
       "",
       "Available Connected Runners:",
       JSON.stringify(ctx.runners, null, 2),
@@ -438,12 +461,56 @@ export async function decideGenAction(
       `Latest User Message:\n${userText}`,
     ].join("\n");
 
-    const result = await generateObject({
+    const tools = {
+      ...createGenRunnerTools(ctx),
+      submit_decision: tool({
+        description:
+          "Submit the final orchestration decision (ask_user, delegate_agent, or direct_reply).",
+        inputSchema: GenDecisionSchema,
+        execute: async (decision) => ({ accepted: true, action: decision.action }),
+      }),
+    };
+
+    const result = await generateText({
       model,
-      schema: GenDecisionSchema,
+      tools,
+      stopWhen: [hasToolCall("submit_decision"), stepCountIs(MAX_GEN_TOOL_STEPS)],
+      prepareStep: ({ stepNumber }) => {
+        if (stepNumber >= MAX_GEN_TOOL_STEPS - 1) {
+          return {
+            activeTools: ["submit_decision"],
+            toolChoice: { type: "tool", toolName: "submit_decision" },
+          };
+        }
+        return undefined;
+      },
+      timeout: GEN_DECISION_TIMEOUT_MS,
       prompt,
     });
-    return result.object;
+
+    const decisionCall = [...result.steps]
+      .reverse()
+      .flatMap((step) => step.toolCalls)
+      .find((tc) => tc.toolName === "submit_decision");
+    if (decisionCall) {
+      return GenDecisionSchema.parse(decisionCall.input);
+    }
+
+    if (result.text.trim()) {
+      const converted = await generateObject({
+        model,
+        schema: GenDecisionSchema,
+        prompt: [
+          prompt,
+          "",
+          "Model's preliminary response (convert this into the required GenDecision JSON):",
+          result.text.trim(),
+        ].join("\n"),
+      });
+      return converted.object;
+    }
+
+    return buildHeuristicDecision(userText, ctx, memory, recentMessages);
   } catch (err) {
     console.warn("[gen] LLM decision failed, falling back to heuristic:", err);
     return buildHeuristicDecision(userText, ctx, memory, recentMessages);

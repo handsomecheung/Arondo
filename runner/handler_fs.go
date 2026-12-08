@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/base64"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -13,23 +15,34 @@ import (
 
 const defaultChunkSize int64 = 64 * 1024   // 64KB per chunk
 const maxFileUploadSize = 50 * 1024 * 1024 // 50MB
+const maxReadLines = 300
+const maxReadTextBytes = 32 * 1024
+const defaultSearchMaxResults = 50
+const maxSearchResultsLimit = 100
+const maxSearchFileBytes = 1024 * 1024
+const maxSearchLineChars = 240
 
 type fsReadRequest struct {
-	Path     string `json:"path"`
-	Offset   int64  `json:"offset,omitempty"`
-	Length   int64  `json:"length,omitempty"`
-	Encoding string `json:"encoding,omitempty"`
+	Path      string `json:"path"`
+	Offset    int64  `json:"offset,omitempty"`
+	Length    int64  `json:"length,omitempty"`
+	Encoding  string `json:"encoding,omitempty"`
+	StartLine int    `json:"startLine,omitempty"`
+	EndLine   int    `json:"endLine,omitempty"`
 }
 
 type fsReadResponse struct {
-	OK        bool   `json:"ok"`
-	Path      string `json:"path"`
-	Content   string `json:"content"`
-	Size      int64  `json:"size"`
-	TotalSize int64  `json:"totalSize"`
-	Offset    int64  `json:"offset"`
-	HasMore   bool   `json:"hasMore"`
-	Encoding  string `json:"encoding,omitempty"`
+	OK         bool   `json:"ok"`
+	Path       string `json:"path"`
+	Content    string `json:"content"`
+	Size       int64  `json:"size"`
+	TotalSize  int64  `json:"totalSize"`
+	Offset     int64  `json:"offset"`
+	HasMore    bool   `json:"hasMore"`
+	Encoding   string `json:"encoding,omitempty"`
+	StartLine  int    `json:"startLine,omitempty"`
+	EndLine    int    `json:"endLine,omitempty"`
+	TotalLines int    `json:"totalLines,omitempty"`
 }
 
 func (h *Handler) handleFsRead(msg *Message) {
@@ -52,6 +65,11 @@ func (h *Handler) handleFsRead(msg *Message) {
 	}
 	if info.IsDir() {
 		h.sendError(msg.ID, "BAD_REQUEST", "path is a directory")
+		return
+	}
+
+	if req.StartLine > 0 || req.EndLine > 0 {
+		h.handleFsReadLines(msg.ID, absPath, info.Size(), req)
 		return
 	}
 
@@ -414,5 +432,260 @@ func (h *Handler) handleFsUpload(msg *Message) {
 		OK:   true,
 		Path: destPath,
 		Dir:  dir,
+	})
+}
+
+func (h *Handler) handleFsReadLines(reqID, absPath string, totalSize int64, req fsReadRequest) {
+	if req.Encoding == "base64" {
+		h.sendError(reqID, "BAD_REQUEST", "startLine/endLine cannot be combined with base64 encoding")
+		return
+	}
+
+	startLine := req.StartLine
+	if startLine <= 0 {
+		startLine = 1
+	}
+	endLine := req.EndLine
+	if endLine <= 0 {
+		endLine = startLine + 199
+	}
+	if endLine < startLine {
+		endLine = startLine
+	}
+	if endLine-startLine+1 > maxReadLines {
+		endLine = startLine + maxReadLines - 1
+	}
+
+	file, err := os.Open(absPath)
+	if err != nil {
+		h.sendError(reqID, "INTERNAL", "failed to open file: "+err.Error())
+		return
+	}
+	defer file.Close()
+
+	// Probe initial bytes for NUL to reject binary files before line scanning.
+	probe := make([]byte, 8192)
+	pn, probeErr := file.Read(probe)
+	if probeErr != nil && probeErr != io.EOF {
+		h.sendError(reqID, "INTERNAL", "failed to read file: "+probeErr.Error())
+		return
+	}
+	if bytes.IndexByte(probe[:pn], 0) >= 0 {
+		h.sendError(reqID, "BAD_REQUEST", "cannot read binary file as text lines")
+		return
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		h.sendError(reqID, "INTERNAL", "failed to seek file: "+err.Error())
+		return
+	}
+
+	reader := bufio.NewReaderSize(file, 64*1024)
+	var outLines []string
+	var collectedBytes int
+	actualEnd := startLine - 1
+	lineNum := 0
+	cappedByBytes := false
+
+	for {
+		line, readErr := reader.ReadString('\n')
+		if len(line) > 0 {
+			lineNum++
+			trimmedLine := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+			if lineNum >= startLine && lineNum <= endLine && !cappedByBytes {
+				if collectedBytes > 0 && collectedBytes+len(trimmedLine)+1 > maxReadTextBytes {
+					cappedByBytes = true
+				} else {
+					if len(trimmedLine) > maxReadTextBytes {
+						trimmedLine = trimmedLine[:maxReadTextBytes] + "... (line truncated)"
+						cappedByBytes = true
+					}
+					outLines = append(outLines, trimmedLine)
+					collectedBytes += len(trimmedLine) + 1
+					actualEnd = lineNum
+				}
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			h.sendError(reqID, "INTERNAL", "failed to read file: "+readErr.Error())
+			return
+		}
+	}
+
+	content := strings.Join(outLines, "\n")
+	if actualEnd < startLine {
+		actualEnd = 0
+	}
+
+	h.sendResponse(reqID, fsReadResponse{
+		OK:         true,
+		Path:       absPath,
+		Content:    content,
+		Size:       int64(len(content)),
+		TotalSize:  totalSize,
+		Offset:     0,
+		HasMore:    actualEnd > 0 && actualEnd < lineNum || (actualEnd == 0 && startLine <= lineNum),
+		Encoding:   "utf-8",
+		StartLine:  startLine,
+		EndLine:    actualEnd,
+		TotalLines: lineNum,
+	})
+}
+
+type fsSearchRequest struct {
+	Path          string `json:"path"`
+	Query         string `json:"query"`
+	MaxResults    int    `json:"maxResults,omitempty"`
+	CaseSensitive bool   `json:"caseSensitive,omitempty"`
+	FilePattern   string `json:"filePattern,omitempty"`
+}
+
+type fsSearchMatch struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	Text string `json:"text"`
+}
+
+type fsSearchResponse struct {
+	OK        bool            `json:"ok"`
+	RootPath  string          `json:"rootPath"`
+	Matches   []fsSearchMatch `json:"matches"`
+	Truncated bool            `json:"truncated"`
+}
+
+var searchIgnoredDirs = map[string]bool{
+	".git":         true,
+	"node_modules": true,
+	".next":        true,
+	".next-test":   true,
+	"dist":         true,
+	"build":        true,
+	"out":          true,
+	"coverage":     true,
+	"__pycache__":  true,
+	".venv":        true,
+	"venv":         true,
+	"vendor":       true,
+	"target":       true,
+}
+
+func matchesSearchFilePattern(relPath, baseName, pattern string) bool {
+	if pattern == "" {
+		return true
+	}
+	if matched, err := filepath.Match(pattern, baseName); err == nil && matched {
+		return true
+	}
+	return strings.Contains(filepath.ToSlash(relPath), filepath.ToSlash(pattern))
+}
+
+func (h *Handler) handleFsSearch(msg *Message) {
+	req, err := parsePayload[fsSearchRequest](msg)
+	if err != nil {
+		h.sendError(msg.ID, "BAD_REQUEST", "invalid payload: "+err.Error())
+		return
+	}
+	if req.Query == "" {
+		h.sendError(msg.ID, "BAD_REQUEST", "query is required")
+		return
+	}
+
+	absPath, err := filepath.Abs(req.Path)
+	if err != nil {
+		h.sendError(msg.ID, "BAD_REQUEST", "invalid path: "+err.Error())
+		return
+	}
+
+	if _, err := os.Stat(absPath); err != nil {
+		h.sendError(msg.ID, "NOT_FOUND", "path not found: "+err.Error())
+		return
+	}
+
+	maxResults := req.MaxResults
+	if maxResults <= 0 {
+		maxResults = defaultSearchMaxResults
+	}
+	if maxResults > maxSearchResultsLimit {
+		maxResults = maxSearchResultsLimit
+	}
+
+	needle := req.Query
+	if !req.CaseSensitive {
+		needle = strings.ToLower(needle)
+	}
+
+	matches := []fsSearchMatch{}
+	truncated := false
+
+	walkErr := filepath.WalkDir(absPath, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if p != absPath && searchIgnoredDirs[d.Name()] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+
+		info, infoErr := d.Info()
+		if infoErr != nil || info.Size() > maxSearchFileBytes {
+			return nil
+		}
+
+		relPath, relErr := filepath.Rel(absPath, p)
+		if relErr != nil || relPath == "." {
+			relPath = filepath.Base(p)
+		}
+		if !matchesSearchFilePattern(relPath, d.Name(), req.FilePattern) {
+			return nil
+		}
+
+		data, readErr := os.ReadFile(p)
+		if readErr != nil || bytes.IndexByte(data, 0) >= 0 {
+			return nil
+		}
+
+		lines := strings.Split(string(data), "\n")
+		for idx, rawLine := range lines {
+			line := strings.TrimSuffix(rawLine, "\r")
+			haystack := line
+			if !req.CaseSensitive {
+				haystack = strings.ToLower(haystack)
+			}
+			if !strings.Contains(haystack, needle) {
+				continue
+			}
+			if len(matches) >= maxResults {
+				truncated = true
+				return filepath.SkipAll
+			}
+			display := strings.TrimSpace(line)
+			if len(display) > maxSearchLineChars {
+				display = display[:maxSearchLineChars] + "..."
+			}
+			matches = append(matches, fsSearchMatch{
+				Path: filepath.ToSlash(relPath),
+				Line: idx + 1,
+				Text: display,
+			})
+		}
+		return nil
+	})
+	if walkErr != nil {
+		h.sendError(msg.ID, "INTERNAL", "search failed: "+walkErr.Error())
+		return
+	}
+
+	h.sendResponse(msg.ID, fsSearchResponse{
+		OK:        true,
+		RootPath:  absPath,
+		Matches:   matches,
+		Truncated: truncated,
 	})
 }

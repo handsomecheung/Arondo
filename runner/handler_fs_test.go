@@ -207,3 +207,188 @@ func TestHandleFsReadBase64AndOffset(t *testing.T) {
 		t.Fatalf("expected content AgP//g==, got %q", res.Content)
 	}
 }
+
+func invokeTestHandler(t *testing.T, id, method string, payload any, fn func(*Handler, *Message)) *Message {
+	t.Helper()
+	var upgrader = websocket.Upgrader{}
+	responseChan := make(chan *Message, 1)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+
+		for {
+			_, msgBytes, err := conn.ReadMessage()
+			if err != nil {
+				break
+			}
+			var msg Message
+			if err := json.Unmarshal(msgBytes, &msg); err == nil && msg.ID == id {
+				responseChan <- &msg
+			}
+		}
+	}))
+	defer server.Close()
+
+	wsURL := strings.Replace(server.URL, "http://", "ws://", 1)
+	client := NewClient(wsURL, "test-token")
+	if err := client.connect(); err != nil {
+		t.Fatalf("failed to connect test client: %v", err)
+	}
+	defer client.Stop()
+
+	payloadBytes, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("failed to marshal payload: %v", err)
+	}
+
+	fn(client.handler, &Message{
+		ID:      id,
+		Type:    TypeRequest,
+		Method:  method,
+		Payload: payloadBytes,
+	})
+
+	select {
+	case responseMsg := <-responseChan:
+		return responseMsg
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for response message %s", id)
+		return nil
+	}
+}
+
+func TestHandleFsReadLineRangeAndBinaryGuard(t *testing.T) {
+	tempDir := t.TempDir()
+	textFile := filepath.Join(tempDir, "lines.txt")
+	if err := os.WriteFile(textFile, []byte("line1\nline2\nline3\nline4\nline5\n"), 0o644); err != nil {
+		t.Fatalf("failed to write text file: %v", err)
+	}
+
+	respMsg := invokeTestHandler(t, "test-read-lines", "fs.read", fsReadRequest{
+		Path:      textFile,
+		StartLine: 2,
+		EndLine:   4,
+	}, (*Handler).handleFsRead)
+
+	var res fsReadResponse
+	if err := json.Unmarshal(respMsg.Payload, &res); err != nil {
+		t.Fatalf("failed to parse response: %v", err)
+	}
+	if !res.OK || res.Content != "line2\nline3\nline4" {
+		t.Fatalf("unexpected line slice response: %+v", res)
+	}
+	if res.StartLine != 2 || res.EndLine != 4 || res.TotalLines != 5 || !res.HasMore {
+		t.Fatalf("unexpected line metadata: %+v", res)
+	}
+
+	binFile := filepath.Join(tempDir, "bin.dat")
+	if err := os.WriteFile(binFile, []byte{0x41, 0x00, 0x42}, 0o644); err != nil {
+		t.Fatalf("failed to write binary file: %v", err)
+	}
+	errMsg := invokeTestHandler(t, "test-read-bin-lines", "fs.read", fsReadRequest{
+		Path:      binFile,
+		StartLine: 1,
+		EndLine:   10,
+	}, (*Handler).handleFsRead)
+	var errRes ErrorResponse
+	if err := json.Unmarshal(errMsg.Payload, &errRes); err != nil {
+		t.Fatalf("failed to parse error response: %v", err)
+	}
+	if errRes.OK || errRes.Error.Code != "BAD_REQUEST" {
+		t.Fatalf("expected BAD_REQUEST error response for binary file line read, got: %+v", errRes)
+	}
+}
+
+func TestHandleFsSearch(t *testing.T) {
+	tempDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(tempDir, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(tempDir, "node_modules", "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tempDir, "src", "main.ts"), []byte("const alpha = 1;\nconst Beta = 2;\nconst alphaTwo = 3;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tempDir, "src", "notes.md"), []byte("Alpha in markdown\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tempDir, "node_modules", "pkg", "index.js"), []byte("const alpha = 99;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tempDir, "src", "bin.dat"), []byte("alpha\x00binary"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	respMsg := invokeTestHandler(t, "test-search-1", "fs.search", fsSearchRequest{
+		Path:        tempDir,
+		Query:       "alpha",
+		FilePattern: "*.ts",
+		MaxResults:  1,
+	}, (*Handler).handleFsSearch)
+
+	var res fsSearchResponse
+	if err := json.Unmarshal(respMsg.Payload, &res); err != nil {
+		t.Fatalf("failed to parse search response: %v", err)
+	}
+	if !res.OK || !res.Truncated || len(res.Matches) != 1 {
+		t.Fatalf("unexpected search response: %+v", res)
+	}
+	if res.Matches[0].Path != "src/main.ts" || res.Matches[0].Line != 1 {
+		t.Fatalf("unexpected first match: %+v", res.Matches[0])
+	}
+
+	respAll := invokeTestHandler(t, "test-search-2", "fs.search", fsSearchRequest{
+		Path:  tempDir,
+		Query: "ALPHA",
+	}, (*Handler).handleFsSearch)
+	var resAll fsSearchResponse
+	if err := json.Unmarshal(respAll.Payload, &resAll); err != nil {
+		t.Fatalf("failed to parse search response: %v", err)
+	}
+	if len(resAll.Matches) != 3 {
+		t.Fatalf("expected 3 matches across src/*.ts and src/*.md (skipping node_modules & binary), got %d: %+v", len(resAll.Matches), resAll.Matches)
+	}
+}
+
+func TestHandleGitStatusDetails(t *testing.T) {
+	repoDir := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := execCommand("git", args...)
+		cmd.Dir = repoDir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+	}
+	runGit("init")
+	runGit("config", "user.email", "test@example.com")
+	runGit("config", "user.name", "Test User")
+	if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README.md")
+	runGit("commit", "-m", "init")
+	if err := os.WriteFile(filepath.Join(repoDir, "dirty.txt"), []byte("dirty\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	respMsg := invokeTestHandler(t, "test-git-status", "git.status", gitDiffRequest{
+		WorkDir: repoDir,
+	}, (*Handler).handleGitStatus)
+
+	var res gitStatusResponse
+	if err := json.Unmarshal(respMsg.Payload, &res); err != nil {
+		t.Fatalf("failed to parse git status response: %v", err)
+	}
+	if !res.OK || !res.IsGitRepo || !res.HasChanges {
+		t.Fatalf("unexpected git status response: %+v", res)
+	}
+	if !strings.Contains(res.StatusText, "dirty.txt") || res.Branch == "" {
+		t.Fatalf("expected StatusText to include dirty.txt and non-empty Branch, got: %+v", res)
+	}
+}

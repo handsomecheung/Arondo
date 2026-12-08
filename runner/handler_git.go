@@ -17,6 +17,8 @@ type gitStatusResponse struct {
 	OK         bool   `json:"ok"`
 	HasChanges bool   `json:"hasChanges"`
 	IsGitRepo  bool   `json:"isGitRepo"`
+	Branch     string `json:"branch,omitempty"`
+	StatusText string `json:"statusText,omitempty"`
 	Error      string `json:"error,omitempty"`
 }
 
@@ -69,10 +71,25 @@ func (h *Handler) handleGitStatus(msg *Message) {
 		return
 	}
 
+	statusText := strings.TrimSpace(string(out))
+	const maxStatusBytes = 8192
+	if len(statusText) > maxStatusBytes {
+		statusText = statusText[:maxStatusBytes] + "\n... (truncated)"
+	}
+
+	branch := ""
+	branchCmd := execCommand("git", "rev-parse", "--abbrev-ref", "HEAD")
+	branchCmd.Dir = req.WorkDir
+	if branchOut, branchErr := branchCmd.Output(); branchErr == nil {
+		branch = strings.TrimSpace(string(branchOut))
+	}
+
 	h.sendResponse(msg.ID, gitStatusResponse{
 		OK:         true,
-		HasChanges: strings.TrimSpace(string(out)) != "",
+		HasChanges: statusText != "",
 		IsGitRepo:  true,
+		Branch:     branch,
+		StatusText: statusText,
 	})
 }
 
