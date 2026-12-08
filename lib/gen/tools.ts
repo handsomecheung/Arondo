@@ -43,7 +43,10 @@ function formatNumberedLines(lines: string[], startLine: number): string {
   return `${formatted.slice(0, MAX_READ_CHARS)}\n... (output truncated at ${MAX_READ_CHARS} characters)`;
 }
 
-export function createGenRunnerTools(ctx: AccessibleContext) {
+export function createGenRunnerTools(
+  ctx: AccessibleContext,
+  onToolCall?: (toolName: string) => void,
+) {
   return {
     list_files: tool({
       description:
@@ -59,6 +62,7 @@ export function createGenRunnerTools(ctx: AccessibleContext) {
           .describe("Whether to include dotfiles/directories (default false)."),
       }),
       execute: async ({ runnerId, path, showHidden }): Promise<ToolResult> => {
+        onToolCall?.("list_files");
         const res = await callRunnerReadTool(ctx, runnerId, "fs.list", {
           path,
           showHidden: Boolean(showHidden),
@@ -105,6 +109,7 @@ export function createGenRunnerTools(ctx: AccessibleContext) {
           .describe("1-based inclusive ending line number (default startLine + 199, max 250 lines)."),
       }),
       execute: async ({ runnerId, path, startLine, endLine }): Promise<ToolResult> => {
+        onToolCall?.("read_file");
         const start = Math.max(1, startLine ?? 1);
         const end = Math.min(start + MAX_READ_LINES - 1, Math.max(start, endLine ?? start + 199));
 
@@ -176,6 +181,7 @@ export function createGenRunnerTools(ctx: AccessibleContext) {
         caseSensitive,
         maxResults,
       }): Promise<ToolResult> => {
+        onToolCall?.("search_code");
         const res = await callRunnerReadTool(
           ctx,
           runnerId,
@@ -214,6 +220,7 @@ export function createGenRunnerTools(ctx: AccessibleContext) {
         repoPath: z.string().describe("Absolute repository path on the Runner."),
       }),
       execute: async ({ runnerId, repoPath }): Promise<ToolResult> => {
+        onToolCall?.("git_status");
         const res = await callRunnerReadTool(ctx, runnerId, "git.status", {
           workDir: repoPath,
         });
@@ -240,6 +247,7 @@ export function createGenRunnerTools(ctx: AccessibleContext) {
           .describe("Optional commit hash to inspect instead of the working tree diff."),
       }),
       execute: async ({ runnerId, repoPath, commitHash }): Promise<ToolResult> => {
+        onToolCall?.("git_diff");
         const res = await callRunnerReadTool(
           ctx,
           runnerId,
@@ -277,6 +285,7 @@ export function createGenRunnerTools(ctx: AccessibleContext) {
           .describe("Maximum number of recent commits to return (default 10)."),
       }),
       execute: async ({ runnerId, repoPath, limit }): Promise<ToolResult> => {
+        onToolCall?.("git_log");
         const res = await callRunnerReadTool(ctx, runnerId, "git.log", {
           workDir: repoPath,
           limit: limit ?? 10,
@@ -285,6 +294,53 @@ export function createGenRunnerTools(ctx: AccessibleContext) {
         return {
           commits: Array.isArray(res.data?.commits) ? res.data.commits : [],
           ...(res.data?.error ? { error: res.data.error } : {}),
+        };
+      },
+    }),
+
+    git_tag: tool({
+      description:
+        "List Git tags in a repository on an accessible Runner (newest releases first). Use this for tag/release questions instead of guessing from git_log.",
+      inputSchema: z.object({
+        runnerId: z.string().describe("ID of the connected Runner."),
+        repoPath: z.string().describe("Absolute repository path on the Runner."),
+        maxResults: z
+          .number()
+          .int()
+          .min(1)
+          .max(1000)
+          .optional()
+          .describe("Maximum number of tags to return (default 100)."),
+      }),
+      execute: async ({ runnerId, repoPath, maxResults }): Promise<ToolResult> => {
+        onToolCall?.("git_tag");
+        const res = await callRunnerReadTool(
+          ctx,
+          runnerId,
+          "git.tag",
+          {
+            workDir: repoPath,
+            limit: maxResults ?? 100,
+          },
+          15_000,
+        );
+        if (!res.ok) {
+          if (res.error.toLowerCase().includes("unknown method")) {
+            return {
+              error:
+                "Git tag listing (git.tag) is not supported by this Runner version. Delegate the task to a Sub Agent instead of guessing.",
+            };
+          }
+          return { error: res.error };
+        }
+
+        const tags = Array.isArray(res.data?.tags) ? res.data.tags.map(String) : [];
+        return {
+          isGitRepo: Boolean(res.data?.isGitRepo),
+          totalTags: typeof res.data?.total === "number" ? res.data.total : tags.length,
+          truncated: Boolean(res.data?.truncated),
+          ...(res.data?.error ? { error: res.data.error } : {}),
+          tags,
         };
       },
     }),

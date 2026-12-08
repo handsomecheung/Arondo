@@ -131,7 +131,16 @@ test("Gen runner tools support list_files, read_file (new + legacy), search_code
     if (method === "git.log") {
       return {
         ok: true,
-        commits: [{ hash: "abc123", author: "Dev", email: "dev@example.com", date: "2026-01-01", subject: "init" }],
+        commits: [{ hash: "abc123", author: "Dev", email: "dev@example.com", date: "2026-01-01", subject: "init", tags: ["v0.4.0"] }],
+      };
+    }
+    if (method === "git.tag") {
+      return {
+        ok: true,
+        isGitRepo: true,
+        tags: ["v0.4.0", "v0.3.5", "nami/v0.3.5"],
+        total: 19,
+        truncated: true,
       };
     }
     throw new Error(`unexpected method: ${method}`);
@@ -193,6 +202,45 @@ test("Gen runner tools support list_files, read_file (new + legacy), search_code
     repoPath: "/home/user/app",
   });
   assert.equal((logRes.commits as unknown[]).length, 1);
+  assert.deepEqual((logRes.commits as Array<{ tags?: string[] }>)[0].tags, ["v0.4.0"]);
+
+  const tagRes = await execTool(tools.git_tag, {
+    runnerId: "runner-1",
+    repoPath: "/home/user/app",
+  });
+  assert.equal(tagRes.totalTags, 19);
+  assert.equal(tagRes.truncated, true);
+  assert.deepEqual(tagRes.tags, ["v0.4.0", "v0.3.5", "nami/v0.3.5"]);
+});
+
+test("Gen runner tools record which tools were called", async (t) => {
+  t.mock.method(runnerManager, "sendRequest", async () => ({
+    ok: true,
+    tags: ["v1.0.0"],
+    total: 1,
+  }));
+
+  const called: string[] = [];
+  const tools = createGenRunnerTools(mockCtx, (name) => called.push(name));
+
+  await execTool(tools.git_tag, { runnerId: "runner-1", repoPath: "/home/user/app" });
+
+  assert.deepEqual(called, ["git_tag"]);
+});
+
+test("Gen git_tag tool tells the model to delegate when the Runner is too old", async (t) => {
+  t.mock.method(runnerManager, "sendRequest", async () => {
+    throw new Error("unknown method: git.tag");
+  });
+
+  const tools = createGenRunnerTools(mockCtx);
+  const res = await execTool(tools.git_tag, {
+    runnerId: "runner-1",
+    repoPath: "/home/user/app",
+  });
+
+  assert.match(String(res.error), /not supported by this Runner version/i);
+  assert.match(String(res.error), /delegate/i);
 });
 
 test("decideGenAction runs multi-step read-only inspection before submitting decision", async (t) => {
@@ -345,4 +393,154 @@ test("decideGenAction forces submit_decision on the final step when step budget 
   assert.deepEqual(observedFinalStepToolChoice, { type: "tool", toolName: "submit_decision" });
   assert.equal(decision.action, "direct_reply");
   assert.equal(decision.messageToUser, "The project directory is empty.");
+});
+
+test("decideGenAction rejects a verified-sounding reply with no tool call and retries", async (t) => {
+  t.mock.method(runnerManager, "sendRequest", async (_runnerId: string, method: string) => {
+    if (method === "git.tag") {
+      return { ok: true, isGitRepo: true, tags: ["v0.4.0"], total: 1, truncated: false };
+    }
+    throw new Error(`unexpected method: ${method}`);
+  });
+
+  let step = 0;
+  const mockModel = new MockLanguageModelV4({
+    doGenerate: async () => {
+      step++;
+      if (step === 1) {
+        // Unsupported claim: no tool was called, yet it says it checked.
+        return {
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "call-bad-submit",
+              toolName: "submit_decision",
+              input: JSON.stringify({
+                action: "direct_reply",
+                messageToUser: "I checked git tag and the repository has no tags.",
+              }),
+            },
+          ],
+          finishReason: { unified: "tool-calls", raw: "tool_use" },
+          usage: mockUsage,
+          warnings: [],
+        };
+      }
+
+      if (step === 2) {
+        return {
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "call-git-tag",
+              toolName: "git_tag",
+              input: JSON.stringify({ runnerId: "runner-1", repoPath: "/home/user/app" }),
+            },
+          ],
+          finishReason: { unified: "tool-calls", raw: "tool_use" },
+          usage: mockUsage,
+          warnings: [],
+        };
+      }
+
+      return {
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "call-good-submit",
+            toolName: "submit_decision",
+            input: JSON.stringify({
+              action: "direct_reply",
+              messageToUser: "There is 1 tag: v0.4.0.",
+              evidence: ['git_tag({"repoPath":"/home/user/app"}) => ["v0.4.0"]'],
+            }),
+          },
+        ],
+        finishReason: { unified: "tool-calls", raw: "tool_use" },
+        usage: mockUsage,
+        warnings: [],
+      };
+    },
+  });
+
+  const decision = await decideGenAction(
+    "Does app have tags?",
+    mockCtx,
+    emptyMemory,
+    [],
+    { model: mockModel },
+  );
+
+  assert.equal(step, 3);
+  assert.equal(decision.action, "direct_reply");
+  assert.equal(decision.messageToUser, "There is 1 tag: v0.4.0.");
+  assert.deepEqual(decision.evidence, ['git_tag({"repoPath":"/home/user/app"}) => ["v0.4.0"]']);
+});
+
+test("decideGenAction does not replay absence facts from memory", async () => {
+  let serializedPrompt = "";
+  const mockModel = new MockLanguageModelV4({
+    doGenerate: async (callOptions) => {
+      serializedPrompt = JSON.stringify(callOptions.prompt);
+      return {
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "call-greeting",
+            toolName: "submit_decision",
+            input: JSON.stringify({ action: "direct_reply", messageToUser: "Hi!" }),
+          },
+        ],
+        finishReason: { unified: "tool-calls", raw: "tool_use" },
+        usage: mockUsage,
+        warnings: [],
+      };
+    },
+  });
+
+  await decideGenAction("hi", mockCtx, {
+    ...emptyMemory,
+    facts: ["nami project repo git tag is empty", "nami project path is /repos/nami"],
+  }, [], { model: mockModel });
+
+  assert.doesNotMatch(serializedPrompt, /git tag is empty/);
+  assert.match(serializedPrompt, /nami project path is \/repos\/nami/);
+  assert.match(serializedPrompt, /NOT verified in this run/);
+});
+
+test("decideGenAction adds an unverified caveat when the retry still claims unverified facts", async () => {
+  let step = 0;
+  const mockModel = new MockLanguageModelV4({
+    doGenerate: async () => {
+      step++;
+      return {
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: `call-bad-submit-${step}`,
+            toolName: "submit_decision",
+            input: JSON.stringify({
+              action: "direct_reply",
+              messageToUser: "我确认 git tag 的输出为空。",
+            }),
+          },
+        ],
+        finishReason: { unified: "tool-calls", raw: "tool_use" },
+        usage: mockUsage,
+        warnings: [],
+      };
+    },
+  });
+
+  const decision = await decideGenAction(
+    "nami 的 tag 是多少？",
+    mockCtx,
+    emptyMemory,
+    [],
+    { model: mockModel },
+  );
+
+  assert.equal(step, 2);
+  assert.match(decision.messageToUser, /未能通过只读工具验证/);
+  assert.match(decision.messageToUser, /我确认 git tag 的输出为空/);
 });

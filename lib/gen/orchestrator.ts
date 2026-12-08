@@ -28,6 +28,7 @@ import {
   type GenMessage,
   type GenMemory,
 } from "./store";
+import { isAbsenceRepoFact, mergeMemoryFacts } from "./memory-facts";
 import {
   decideGenAction,
   findCandidateSubSessionForTarget,
@@ -116,6 +117,9 @@ async function compactGenMemoryIfNeeded(
         prompt: [
           "You are Gen, the Main Agent orchestrator in Arondo.",
           "Compress the older conversation turns into a concise rolling summary and extract durable facts (such as project paths, user preferences, and completed milestones).",
+          "Only record positively verified facts (things a tool or Sub Agent actually observed).",
+          "Never record absence claims such as 'has no tags', 'tag output is empty', 'file is empty', or 'does not exist'; a missing result is not proof of absence.",
+          "When a fact was only mentioned in conversation and never verified, prefix it with 'unverified: '.",
           "",
           `Existing summary:\n${memory.summary || "(none)"}`,
           `Existing facts:\n${memory.facts.join("\n") || "(none)"}`,
@@ -123,9 +127,13 @@ async function compactGenMemoryIfNeeded(
           `Turns to compact:\n${transcript}`,
         ].join("\n"),
       });
+      const compactedFacts = res.object.facts
+        .map((fact) => fact.trim())
+        .filter((fact) => fact.length > 0 && !isAbsenceRepoFact(fact))
+        .slice(0, 30);
       await updateGenMemory({
         summary: res.object.summary,
-        facts: res.object.facts.slice(0, 30),
+        facts: compactedFacts,
         compactedMessageCount: messages.length - RECENT_MESSAGE_WINDOW,
       }, clientId);
       return;
@@ -198,8 +206,10 @@ export async function handleUserGenMessage(
   const decision = await decideGenAction(trimmed, ctx, memory, recentMessages);
 
   if (decision.memoryFactsToAdd && decision.memoryFactsToAdd.length > 0) {
-    const mergedFacts = Array.from(new Set([...memory.facts, ...decision.memoryFactsToAdd])).slice(-30);
-    await updateGenMemory({ facts: mergedFacts }, tokenUuid);
+    await updateGenMemory(
+      { facts: mergeMemoryFacts(memory.facts, decision.memoryFactsToAdd) },
+      tokenUuid,
+    );
   }
 
   if (decision.action === "ask_user" || decision.action === "direct_reply") {
@@ -533,8 +543,10 @@ async function onSubAgentSessionFinished(subSession: Session): Promise<void> {
         replyContent = res.object.reply;
         if (res.object.memoryFactsToAdd && res.object.memoryFactsToAdd.length > 0) {
           const mem = await getGenMemory(clientId);
-          const merged = Array.from(new Set([...mem.facts, ...res.object.memoryFactsToAdd])).slice(-30);
-          await updateGenMemory({ facts: merged }, clientId);
+          await updateGenMemory(
+            { facts: mergeMemoryFacts(mem.facts, res.object.memoryFactsToAdd) },
+            clientId,
+          );
         }
       } catch {
         replyContent = cleanOutput;

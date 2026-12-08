@@ -19,9 +19,16 @@ import { createLlmModel } from "../llm/model";
 import { stripAnsi } from "../ansi";
 import type { GenMessage, GenMemory } from "./store";
 import { createGenRunnerTools } from "./tools";
+import { isAbsenceRepoFact } from "./memory-facts";
+import {
+  addUnverifiedCaveat,
+  buildEvidenceRetryInstruction,
+  validateDecisionEvidence,
+} from "./evidence";
 
 export const MAX_SUB_SESSION_REUSE_IDLE_MS = 6 * 60 * 60 * 1000;
 const MAX_GEN_TOOL_STEPS = 8;
+const MAX_EVIDENCE_RETRIES = 1;
 const GEN_DECISION_TIMEOUT_MS = 60_000;
 
 export const GenDecisionSchema = z.object({
@@ -33,7 +40,18 @@ export const GenDecisionSchema = z.object({
   repoPath: z.string().optional(),
   continuePreviousSession: z.boolean().optional(),
   subAgentPrompt: z.string().optional(),
-  memoryFactsToAdd: z.array(z.string()).optional(),
+  evidence: z
+    .array(z.string())
+    .describe(
+      "Read-only tool observations the reply relies on, formatted as `toolName(args) => short observation`. Must be empty when no tool was called in this run.",
+    )
+    .optional(),
+  memoryFactsToAdd: z
+    .array(z.string())
+    .describe(
+      "Durable, positively verified facts only (paths, preferences, completed work). Never record absence claims such as 'has no tags' or 'file is empty'.",
+    )
+    .optional(),
 });
 
 export type GenDecision = z.infer<typeof GenDecisionSchema>;
@@ -421,17 +439,22 @@ export async function decideGenAction(
       "Your role is to understand the user's request, inspect relevant project files or Git state on connected Runners when helpful, and either answer directly (for read-only inspection/conversation), ask for clarification, or delegate execution to a Sub Agent.",
       "",
       "Available Read-Only Runner Tools:",
-      "- `list_files`, `read_file`, `search_code`, `git_status`, `git_diff`, `git_log` let you inspect files and Git state on any Runner in Available Connected Runners.",
+      "- `list_files`, `read_file`, `search_code`, `git_status`, `git_diff`, `git_log`, `git_tag` let you inspect files and Git state on any Runner in Available Connected Runners.",
+      "- `git_log` shows recent commits and only the tags that decorate those commits; it is not a complete tag list. Use `git_tag` for any tag/release question.",
       "- Always finish by calling `submit_decision` with your final structured decision.",
       "",
       "Rules:",
       "1. Determine whether the user's request targets a specific Project from the Available Projects list, or requires no project (`noProject: true`, e.g., general questions, standalone scripts, or tasks unrelated to local repositories). If the user is following up on the recent task without repeating the project name, infer the same Project (or `noProject`) from the recent conversation.",
       "2. Use your read-only Runner tools before calling `submit_decision` when inspecting the project helps you understand the codebase, verify file paths/architecture/dependencies, check current Git state, or answer a read-only code/status question accurately. Keep inspections targeted and efficient.",
       "3. If the user's request likely targets a repository/project, and it is ambiguous which project they mean (e.g., multiple projects exist and neither the message, recent context/memory, nor a unique file/symbol match identifies one), call `submit_decision` with `action: \"ask_user\"` and ask the user in `messageToUser` to clarify which Project (or No Project) to use.",
-      "4. Your Runner tools are strictly read-only. For any task requiring file modifications, running tests/builds/scripts, Git commits, or deep multi-file investigation, set `action: \"delegate_agent\"`, populate `runnerId`, `repoPath` (when `noProject` is false), `noProject`, and write a clear, self-contained `subAgentPrompt` grounded in the concrete file paths, symbols, and context you observed.",
+      "4. Your Runner tools are strictly read-only. For any task requiring file modifications, running tests/builds/scripts, Git commits, or deep multi-file investigation, set `action: \"delegate_agent\"`, populate `runnerId`, `repoPath` (when `noProject` is false), `noProject`, and write a clear, self-contained `subAgentPrompt` grounded in the concrete file paths, symbols, and context you observed. Anything not covered by the tool list above (for example `git branch -a`, `git remote -v`, `git fetch`, arbitrary shell commands, or `git_tag` on a Runner that does not support it) must also be delegated; never answer it from memory.",
       "5. Session Continuity (`continuePreviousSession`): Different Projects never share a session (`continuePreviousSession: false`). When delegating to the SAME Project (or both `noProject: true`) as a recent Sub-Agent run, set `continuePreviousSession: true` if the user's request is part of the same fix, iterative refinement, debugging, test update, commit, or related follow-up. Set `continuePreviousSession: false` if the user switches to an unrelated feature/task or explicitly asks for a new session/task.",
       "6. If the user is greeting you, asking about your memory/status, or asking a read-only question about a known project that you already answered accurately using your read-only tools, set `action: \"direct_reply\"`. Only cite file paths, symbol names, and outputs you directly observed from tools or context.",
-      "7. Respond in the same language the user used.",
+      "7. Never guess and never fabricate tool output. If the requested information cannot be obtained with the tools listed above, do not present an answer as fact. Either use `direct_reply` and plainly say you cannot verify it with your read-only tools (and offer to delegate), or use `delegate_agent`.",
+      "8. A missing result is not evidence of absence: if no tool returned tag information, you do not know whether tags exist. Only state that you checked/verified/confirmed/executed something when you actually called the matching tool in this run. Facts from memory, earlier turns, or guesses from `git_log` are not verification.",
+      "9. Populate `evidence` with one entry per observation the reply relies on, formatted as `toolName(args) => short observation` (e.g. `git_tag({\"repoPath\":\"/repo\"}) => 19 tags including v0.4.0`). Set `evidence: []` when no tool was called in this run. Evidence must only cite tools you actually called in this run.",
+      "10. `memoryFactsToAdd` must contain only durable, positively verified facts (paths, preferences, completed work). Never record absence claims such as 'has no tags', 'tag output is empty', or 'directory is empty'.",
+      "11. Respond in the same language the user used.",
       "",
       "Available Connected Runners:",
       JSON.stringify(ctx.runners, null, 2),
@@ -449,10 +472,13 @@ export async function decideGenAction(
         2,
       ),
       "",
-      "Gen Memory Summary:",
+      "Gen Memory Summary (recorded earlier; may be outdated):",
       memory.summary || "(empty)",
-      "Gen Memory Facts:",
-      memory.facts.join("\n") || "(empty)",
+      "Gen Memory Facts (recorded earlier; NOT verified in this run):",
+      memory.facts
+        .filter((fact) => !isAbsenceRepoFact(fact))
+        .map((fact) => `- ${fact}`)
+        .join("\n") || "(empty)",
       `Last used Runner/Repo: runnerId=${memory.lastRunnerId || "none"}, repoPath=${memory.lastRepoPath || "none"}`,
       "",
       "Recent Conversation:",
@@ -461,55 +487,90 @@ export async function decideGenAction(
       `Latest User Message:\n${userText}`,
     ].join("\n");
 
-    const tools = {
-      ...createGenRunnerTools(ctx),
-      submit_decision: tool({
-        description:
-          "Submit the final orchestration decision (ask_user, delegate_agent, or direct_reply).",
-        inputSchema: GenDecisionSchema,
-        execute: async (decision) => ({ accepted: true, action: decision.action }),
-      }),
+    const decisionModel = model;
+
+    const runAttempt = async (extraInstruction: string) => {
+      const calledTools = new Set<string>();
+      const tools = {
+        ...createGenRunnerTools(ctx, (toolName) => calledTools.add(toolName)),
+        submit_decision: tool({
+          description:
+            "Submit the final orchestration decision (ask_user, delegate_agent, or direct_reply).",
+          inputSchema: GenDecisionSchema,
+          execute: async (decision) => ({ accepted: true, action: decision.action }),
+        }),
+      };
+
+      const result = await generateText({
+        model: decisionModel,
+        tools,
+        stopWhen: [hasToolCall("submit_decision"), stepCountIs(MAX_GEN_TOOL_STEPS)],
+        prepareStep: ({ stepNumber }) => {
+          if (stepNumber >= MAX_GEN_TOOL_STEPS - 1) {
+            return {
+              activeTools: ["submit_decision"],
+              toolChoice: { type: "tool", toolName: "submit_decision" },
+            };
+          }
+          return undefined;
+        },
+        timeout: GEN_DECISION_TIMEOUT_MS,
+        prompt: extraInstruction ? `${prompt}\n\n${extraInstruction}` : prompt,
+      });
+
+      const decisionCall = [...result.steps]
+        .reverse()
+        .flatMap((step) => step.toolCalls)
+        .find((tc) => tc.toolName === "submit_decision");
+      if (decisionCall) {
+        return { decision: GenDecisionSchema.parse(decisionCall.input), calledTools };
+      }
+
+      if (result.text.trim()) {
+        const converted = await generateObject({
+          model: decisionModel,
+          schema: GenDecisionSchema,
+          prompt: [
+            prompt,
+            "",
+            "Model's preliminary response (convert this into the required GenDecision JSON):",
+            result.text.trim(),
+          ].join("\n"),
+        });
+        return { decision: converted.object, calledTools };
+      }
+
+      return { decision: null, calledTools };
     };
 
-    const result = await generateText({
-      model,
-      tools,
-      stopWhen: [hasToolCall("submit_decision"), stepCountIs(MAX_GEN_TOOL_STEPS)],
-      prepareStep: ({ stepNumber }) => {
-        if (stepNumber >= MAX_GEN_TOOL_STEPS - 1) {
-          return {
-            activeTools: ["submit_decision"],
-            toolChoice: { type: "tool", toolName: "submit_decision" },
-          };
-        }
-        return undefined;
-      },
-      timeout: GEN_DECISION_TIMEOUT_MS,
-      prompt,
-    });
+    let lastRejected: z.infer<typeof GenDecisionSchema> | null = null;
+    let feedback = "";
 
-    const decisionCall = [...result.steps]
-      .reverse()
-      .flatMap((step) => step.toolCalls)
-      .find((tc) => tc.toolName === "submit_decision");
-    if (decisionCall) {
-      return GenDecisionSchema.parse(decisionCall.input);
+    for (let attempt = 0; attempt <= MAX_EVIDENCE_RETRIES; attempt++) {
+      const { decision, calledTools } = await runAttempt(feedback);
+      if (!decision) {
+        return buildHeuristicDecision(userText, ctx, memory, recentMessages);
+      }
+
+      const validation = validateDecisionEvidence(decision, calledTools);
+      if (validation.ok) {
+        return decision;
+      }
+
+      lastRejected = decision;
+      console.warn(`[gen] decision rejected by evidence validator: ${validation.reason}`);
+      feedback = buildEvidenceRetryInstruction(
+        validation.reason ?? "unsupported claim",
+        calledTools,
+      );
     }
 
-    if (result.text.trim()) {
-      const converted = await generateObject({
-        model,
-        schema: GenDecisionSchema,
-        prompt: [
-          prompt,
-          "",
-          "Model's preliminary response (convert this into the required GenDecision JSON):",
-          result.text.trim(),
-        ].join("\n"),
-      });
-      return converted.object;
+    if (lastRejected) {
+      return {
+        ...lastRejected,
+        messageToUser: addUnverifiedCaveat(lastRejected.messageToUser),
+      };
     }
-
     return buildHeuristicDecision(userText, ctx, memory, recentMessages);
   } catch (err) {
     console.warn("[gen] LLM decision failed, falling back to heuristic:", err);

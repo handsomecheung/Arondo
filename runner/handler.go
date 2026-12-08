@@ -76,6 +76,8 @@ func (h *Handler) handleRequest(msg *Message) {
 		h.handleGitDiff(msg)
 	case "git.log":
 		h.handleGitLog(msg)
+	case "git.tag":
+		h.handleGitTags(msg)
 	case "rules.sync":
 		h.handleRulesSync(msg)
 	case "skills.install":

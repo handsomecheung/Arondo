@@ -35,17 +35,34 @@ type gitLogRequest struct {
 }
 
 type gitCommit struct {
-	Hash    string `json:"hash"`
-	Author  string `json:"author"`
-	Email   string `json:"email"`
-	Date    string `json:"date"`
-	Subject string `json:"subject"`
+	Hash    string   `json:"hash"`
+	Author  string   `json:"author"`
+	Email   string   `json:"email"`
+	Date    string   `json:"date"`
+	Subject string   `json:"subject"`
+	Tags    []string `json:"tags,omitempty"`
 }
 
 type gitLogResponse struct {
 	OK      bool        `json:"ok"`
 	Commits []gitCommit `json:"commits"`
 	Error   string      `json:"error,omitempty"`
+}
+
+const maxGitTags = 1000
+
+type gitTagsRequest struct {
+	WorkDir string `json:"workDir"`
+	Limit   int    `json:"limit,omitempty"`
+}
+
+type gitTagsResponse struct {
+	OK        bool     `json:"ok"`
+	IsGitRepo bool     `json:"isGitRepo"`
+	Tags      []string `json:"tags"`
+	Total     int      `json:"total"`
+	Truncated bool     `json:"truncated,omitempty"`
+	Error     string   `json:"error,omitempty"`
 }
 
 func (h *Handler) handleGitStatus(msg *Message) {
@@ -165,7 +182,7 @@ func (h *Handler) handleGitLog(msg *Message) {
 		limit = 50
 	}
 
-	cmd := execCommand("git", "log", "-n", fmt.Sprintf("%d", limit), "--format=%H|%an|%ae|%aI|%s")
+	cmd := execCommand("git", "log", "-n", fmt.Sprintf("%d", limit), "--format=%H|%an|%ae|%aI|%d|%s")
 	cmd.Dir = req.WorkDir
 	out, err := cmd.Output()
 	if err != nil {
@@ -176,15 +193,24 @@ func (h *Handler) handleGitLog(msg *Message) {
 		return
 	}
 
-	var commits []gitCommit
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	for _, line := range lines {
+	h.sendResponse(msg.ID, gitLogResponse{
+		OK:      true,
+		Commits: parseGitLogOutput(string(out)),
+	})
+}
+
+// parseGitLogOutput parses the NUL-free, pipe-delimited output produced by
+// `git log --format=%H|%an|%ae|%aI|%d|%s`. Decorations (%d) come before the
+// subject so that subjects containing "|" survive the SplitN boundary.
+func parseGitLogOutput(out string) []gitCommit {
+	commits := []gitCommit{}
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		parts := strings.SplitN(line, "|", 5)
-		if len(parts) < 5 {
+		parts := strings.SplitN(line, "|", 6)
+		if len(parts) < 6 {
 			continue
 		}
 		commits = append(commits, gitCommit{
@@ -192,14 +218,108 @@ func (h *Handler) handleGitLog(msg *Message) {
 			Author:  parts[1],
 			Email:   parts[2],
 			Date:    parts[3],
-			Subject: parts[4],
+			Subject: parts[5],
+			Tags:    parseDecorationTags(parts[4]),
 		})
 	}
+	return commits
+}
 
-	h.sendResponse(msg.ID, gitLogResponse{
-		OK:      true,
-		Commits: commits,
+// parseDecorationTags extracts tag names from git's `%d` decoration, e.g.
+// " (HEAD -> dev, tag: v0.4.0, origin/dev)".
+func parseDecorationTags(decoration string) []string {
+	decoration = strings.TrimSpace(decoration)
+	decoration = strings.TrimPrefix(decoration, "(")
+	decoration = strings.TrimSuffix(decoration, ")")
+
+	tags := []string{}
+	for _, ref := range strings.Split(decoration, ",") {
+		ref = strings.TrimSpace(ref)
+		name, ok := strings.CutPrefix(ref, "tag: ")
+		if !ok {
+			continue
+		}
+		if name = strings.TrimSpace(name); name != "" {
+			tags = append(tags, name)
+		}
+	}
+	return tags
+}
+
+func (h *Handler) handleGitTags(msg *Message) {
+	req, err := parsePayload[gitTagsRequest](msg)
+	if err != nil {
+		h.sendError(msg.ID, "INTERNAL", "invalid payload: "+err.Error())
+		return
+	}
+
+	out, err := gitTagOutput(req.WorkDir)
+	if err != nil {
+		errMsg := err.Error()
+		h.sendResponse(msg.ID, gitTagsResponse{
+			OK:        true,
+			IsGitRepo: !isNotGitRepoError(errMsg),
+			Tags:      []string{},
+			Error:     errMsg,
+		})
+		return
+	}
+
+	all := parseGitTagList(string(out))
+	limit := req.Limit
+	if limit <= 0 || limit > maxGitTags {
+		limit = maxGitTags
+	}
+	tags := all
+	truncated := false
+	if len(tags) > limit {
+		tags = tags[:limit]
+		truncated = true
+	}
+
+	h.sendResponse(msg.ID, gitTagsResponse{
+		OK:        true,
+		IsGitRepo: true,
+		Tags:      tags,
+		Total:     len(all),
+		Truncated: truncated,
 	})
+}
+
+// gitTagOutput lists tags newest-first when possible, falling back to the
+// default ordering for old Git versions that reject version sorting.
+func gitTagOutput(workDir string) ([]byte, error) {
+	cmd := execCommand("git", "tag", "--list", "--sort=-v:refname")
+	cmd.Dir = workDir
+	if out, err := cmd.Output(); err == nil {
+		return out, nil
+	}
+
+	fallback := execCommand("git", "tag", "--list")
+	fallback.Dir = workDir
+	out, err := fallback.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			msg = err.Error()
+		}
+		return out, fmt.Errorf("%s", msg)
+	}
+	return out, nil
+}
+
+func parseGitTagList(out string) []string {
+	tags := []string{}
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		if tag := strings.TrimSpace(line); tag != "" {
+			tags = append(tags, tag)
+		}
+	}
+	return tags
+}
+
+func isNotGitRepoError(errMsg string) bool {
+	return strings.Contains(errMsg, "not a git repository")
 }
 
 func buildNewFileDiff(workDir, filePath string) string {
@@ -234,5 +354,3 @@ func buildNewFileDiff(workDir, filePath string) string {
 	}
 	return b.String()
 }
-
-
