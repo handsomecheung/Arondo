@@ -4,7 +4,7 @@ import path from "path";
 import crypto from "crypto";
 import type { AutoModelEffort } from "./llm/automodel/types";
 import { getConfigDir } from "./config";
-import { withFileLock, writeJsonAtomic } from "./fileLock";
+import { withFileLock, writeJsonAtomic, writeLockedFile } from "./fileLock";
 
 const CONFIG_DIR = getConfigDir();
 const SESSIONS_DIR = path.join(CONFIG_DIR, "sessions");
@@ -244,9 +244,11 @@ export async function readOnceCache(prompt: string): Promise<string | null> {
 
 export async function writeOnceCache(prompt: string, output: string): Promise<void> {
   const filePath = getOnceCacheFilePath(prompt);
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.writeFile(filePath, output, "utf-8");
-  await writeJsonAtomic(getOnceCacheMetadataFilePath(prompt), { createdAt: Date.now() } satisfies OnceCacheMetadata);
+  await writeLockedFile(filePath, output);
+  await writeLockedFile(
+    getOnceCacheMetadataFilePath(prompt),
+    JSON.stringify({ createdAt: Date.now() } satisfies OnceCacheMetadata, null, 2),
+  );
 }
 
 export async function deleteOnceCache(prompt: string): Promise<void> {
@@ -843,8 +845,7 @@ function getHtmlFilePath(sessionId: string, messageId: string, projectId?: strin
 
 export async function saveSessionHtml(sessionId: string, messageId: string, html: string, projectId?: string): Promise<void> {
   const htmlPath = getHtmlFilePath(sessionId, messageId, projectId);
-  await ensureDir(path.dirname(htmlPath));
-  await fs.writeFile(htmlPath, html, "utf-8");
+  await writeLockedFile(htmlPath, html);
 }
 
 export async function getSessionHtml(sessionId: string, messageId: string, projectId?: string): Promise<string> {
@@ -867,8 +868,7 @@ function getDiffsFilePath(sessionId: string, messageId: string, projectId?: stri
 
 export async function saveSessionDiffs(sessionId: string, messageId: string, diffs: Record<string, string>, projectId?: string): Promise<void> {
   const diffsPath = getDiffsFilePath(sessionId, messageId, projectId);
-  await ensureDir(path.dirname(diffsPath));
-  await fs.writeFile(diffsPath, JSON.stringify(diffs, null, 2), "utf-8");
+  await writeLockedFile(diffsPath, JSON.stringify(diffs, null, 2));
 }
 
 export async function getSessionDiffs(sessionId: string, messageId: string, projectId?: string): Promise<Record<string, string>> {

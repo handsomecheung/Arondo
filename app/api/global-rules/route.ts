@@ -4,6 +4,7 @@ import path from "path";
 import { runnerManager } from "../../../lib/runner-manager";
 import { getConfigDir } from "../../../lib/config";
 import { getArondoToken, getRoleByToken, isValidToken } from "../../../lib/auth";
+import { writeLockedFile } from "../../../lib/fileLock";
 
 const CONFIG_DIR = getConfigDir();
 const GLOBAL_RULES_FILE = path.join(CONFIG_DIR, "global-rules.md");
@@ -34,8 +35,7 @@ export async function POST(request: NextRequest) {
     }
 
     const { content } = await request.json();
-    await fs.mkdir(CONFIG_DIR, { recursive: true });
-    await fs.writeFile(GLOBAL_RULES_FILE, content, "utf-8");
+    await writeLockedFile(GLOBAL_RULES_FILE, content);
 
     const runners = runnerManager.getRunners();
     for (const runner of runners) {

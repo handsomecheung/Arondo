@@ -1,9 +1,9 @@
 import path from "path";
-import fs from "fs/promises";
 import { NextRequest, NextResponse } from "next/server";
 import { runnerManager } from "@/lib/runner-manager";
 import { getArondoToken, verifyRunnerPermission } from "@/lib/auth";
 import { getConfigDir } from "@/lib/config";
+import { writeLockedFile } from "@/lib/fileLock";
 
 const MAX_UPLOAD_SIZE = 50 * 1024 * 1024; // 50MB
 
@@ -51,9 +51,8 @@ export async function POST(request: NextRequest) {
   if (validSessionId) {
     try {
       const sessionFilesDir = path.join(getConfigDir(), "sessions", validSessionId, "files");
-      await fs.mkdir(sessionFilesDir, { recursive: true });
       const prefixedFilename = `${Date.now()}_${path.basename(file.name)}`;
-      await fs.writeFile(path.join(sessionFilesDir, prefixedFilename), buffer);
+      await writeLockedFile(path.join(sessionFilesDir, prefixedFilename), buffer);
       serverFilename = prefixedFilename;
     } catch {
       // Best-effort local copy

@@ -203,6 +203,7 @@ components/
 lib/
   auth.ts               # Core authentication library (token verification, UUID lookup, token generation/migration)
   config.ts             # Configuration helpers, resolves data directory (defaults to ~/.arondo)
+  fileLock.ts           # Per-path write serialization (process singleton) and atomic temp-file+rename writes for config/data files
   store.ts              # File-based JSON storage (sessions, messages, logs, projects, scripts)
   agentCommands.ts      # Merges built-in and user-defined agent slash commands, resolves matches
   agentCommands.server.ts # Loads stored default/project commands and resolves API input
@@ -416,7 +417,7 @@ Two WebSocket endpoints:
   - Client → Server: `shell:spawn` (includes `runnerId`, `sessionId`, `cwd`, etc.), `shell:input`, `shell:resize`, `shell:kill`
   - Server → Client: `shell:spawned`, `shell:output` (includes `runnerId`), `shell:exit` (includes `runnerId`)
 
-**Cross-context singleton pattern:** The event bus and runner manager use `process` (not `global`) as the singleton carrier. This is required because `server.ts` runs via `tsx` while API routes run via Next.js Turbopack — they share the same `process` object but have separate `global` scopes.
+**Cross-context singleton pattern:** The event bus, runner manager, and per-path file lock registry (`lib/fileLock.ts`) use `process` (not `global`) as the singleton carrier. This is required because `server.ts` runs via `tsx` while API routes run via Next.js Turbopack — they share the same `process` object but have separate `global` scopes.
 
 ## Multi-User Token-Based Authentication
 

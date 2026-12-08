@@ -3,6 +3,7 @@ import fs from "fs/promises";
 import fsSync from "fs";
 import path from "path";
 import { getProjectDir, getSessionDir } from "./store";
+import { writeLockedFile } from "./fileLock";
 
 // Sessionless (project-scoped) cards have no session directory, so audio lives beside their logs.
 function getTtsDir(sessionId: string, projectId?: string): string {
@@ -21,6 +22,5 @@ export async function getTtsAudio(sessionId: string, projectId: string | undefin
 
 export async function saveTtsAudio(sessionId: string, projectId: string | undefined, key: string, audio: Buffer): Promise<void> {
   const dir = getTtsDir(sessionId, projectId);
-  await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, `${key}.mp3`), audio);
+  await writeLockedFile(path.join(dir, `${key}.mp3`), audio);
 }

@@ -30,6 +30,7 @@ import fs from "fs/promises";
 import path from "path";
 import { StringDecoder } from "string_decoder";
 import { getConfigDir, getInnerRunnerQuotaMethod } from "./config";
+import { withFileLock, writeJsonAtomic, updateJsonFile } from "./fileLock";
 import {
   getAgentQuotaErrorMessage,
 } from "./agent-quota-errors";
@@ -188,8 +189,7 @@ class RunnerManager {
 
   private async persistRunner(info: RunnerInfo): Promise<void> {
     const filePath = this.runnerFilePath(info.id);
-    await fs.mkdir(path.dirname(filePath), { recursive: true });
-    await fs.writeFile(filePath, JSON.stringify(info, null, 2), "utf-8");
+    await withFileLock(filePath, () => writeJsonAtomic(filePath, info));
   }
 
   async restoreRunners(): Promise<void> {
@@ -1459,16 +1459,16 @@ class RunnerManager {
     }
 
     const quotaPath = path.join(CONFIG_DIR, "autoagent", "agent", "quota.json");
-    let quotas: Record<string, Record<string, unknown>> = {};
-    try {
-      quotas = JSON.parse(await fs.readFile(quotaPath, "utf-8"));
-    } catch {
-      // The first quota update creates the aggregate file.
-    }
-    const data = { ...quota, Type: type, Account: account, Plan: plan, updatedAt: Math.floor(Date.now() / 1000) };
-    quotas[`${type}_${account}_${plan}`] = data;
-    await fs.mkdir(path.dirname(quotaPath), { recursive: true });
-    await fs.writeFile(quotaPath, JSON.stringify(quotas, null, 2), "utf-8");
+    await updateJsonFile<Record<string, Record<string, unknown>>>(quotaPath, {}, (quotas) => {
+      quotas[`${type}_${account}_${plan}`] = {
+        ...quota,
+        Type: type,
+        Account: account,
+        Plan: plan,
+        updatedAt: Math.floor(Date.now() / 1000),
+      };
+      return quotas;
+    });
     console.log(`[runner-manager] quota saved: ${quotaPath}`);
   }
 
