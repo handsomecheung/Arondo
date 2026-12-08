@@ -186,7 +186,8 @@ cli/arondo-cli send --runner-id <runner_id> --free-first "Fix the failing test"
 # Run fast categorical decisions via TypeSafe AI Jev System One
 cli/arondo-cli decide '{"questions":{"is_urgent":{"type":"noul","instructions":"Conveys urgency"}}}'
 
-# Inspect connected runners, available agents, and quotas
+# Inspect runners (including offline), available agents, and quotas
+cli/arondo-cli get-runners
 cli/arondo-cli get-agents
 cli/arondo-cli get-quota
 cli/arondo-cli update-quota

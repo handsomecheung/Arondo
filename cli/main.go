@@ -59,6 +59,7 @@ Commands:
   get-sessions  List active sessions
   get-projects  List all accessible projects
   get-agents    List agent availability for all accessible runners
+  get-runners   List all accessible runners, including offline runners
   get-quota     List the recorded quota usage for all accessible runners
   update-quota  Force an asynchronous quota refresh for all accessible runners
 
@@ -441,11 +442,18 @@ func (c *client) renderedHTML(sessionID, messageID string) (string, error) {
 }
 
 type runner struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Hostname  string   `json:"hostname"`
-	Connected bool     `json:"connected"`
-	Agents    []string `json:"agents"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Hostname     string   `json:"hostname"`
+	IP           string   `json:"ip,omitempty"`
+	OS           string   `json:"os,omitempty"`
+	Arch         string   `json:"arch,omitempty"`
+	Version      string   `json:"version,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	Agents       []string `json:"agents,omitempty"`
+	Connected    bool     `json:"connected"`
+	LastSeenAt   int64    `json:"lastSeenAt,omitempty"`
+	ConnectedAt  int64    `json:"connectedAt,omitempty"`
 }
 
 type message struct {
@@ -582,7 +590,7 @@ func run(argv []string) error {
 	if len(argv) == 0 {
 		return fmt.Errorf("a command is required\n\n%s", rootUsage)
 	}
-	if argv[0] != "send" && argv[0] != "decide" && argv[0] != "get-messages" && argv[0] != "get-sessions" && argv[0] != "get-projects" && argv[0] != "get-agents" && argv[0] != "get-quota" && argv[0] != "update-quota" {
+	if argv[0] != "send" && argv[0] != "decide" && argv[0] != "get-messages" && argv[0] != "get-sessions" && argv[0] != "get-projects" && argv[0] != "get-agents" && argv[0] != "get-runners" && argv[0] != "get-quota" && argv[0] != "update-quota" {
 		return fmt.Errorf("unknown command: %s\n\n%s", argv[0], rootUsage)
 	}
 	configDir, err := configDir()
@@ -647,6 +655,17 @@ func run(argv []string) error {
 			return err
 		}
 		return listAgents(&client{server: args.server, token: args.token, http: http.DefaultClient}, args)
+	}
+	if argv[0] == "get-runners" {
+		args, err := parseGetRunnersArgs(argv[1:], config)
+		if errors.Is(err, errHelp) {
+			fmt.Fprintln(os.Stderr, getRunnersUsage)
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return getRunners(&client{server: args.server, token: args.token, http: http.DefaultClient}, args)
 	}
 	if argv[0] == "get-quota" || argv[0] == "update-quota" {
 		args, err := parseQuotaArgs(argv[1:], config)

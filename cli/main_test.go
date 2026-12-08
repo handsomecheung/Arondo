@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -1094,5 +1095,129 @@ func TestParseGetSessionsArgsCount(t *testing.T) {
 	}, cliConfig{})
 	if err == nil || err.Error() != "--count must be a non-negative integer" {
 		t.Fatalf("unexpected error for non-integer count: %v", err)
+	}
+}
+
+func TestParseGetRunnersArgs(t *testing.T) {
+	args, err := parseGetRunnersArgs([]string{"--server=https://arondo.example/", "--client-token", "secret", "--runner-id", "runner-1", "--output", "json"}, cliConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if args.server != "https://arondo.example/" || args.token != "secret" || args.runnerID != "runner-1" || args.output != "json" {
+		t.Fatalf("unexpected arguments: %#v", args)
+	}
+
+	_, err = parseGetRunnersArgs([]string{"--help"}, cliConfig{})
+	if !errors.Is(err, errHelp) {
+		t.Fatalf("expected help error, got %v", err)
+	}
+
+	_, err = parseGetRunnersArgs([]string{"--server", "http://localhost", "--client-token", "secret", "message"}, cliConfig{})
+	if err == nil || err.Error() != "unexpected argument: message" {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	_, err = parseGetRunnersArgs([]string{"--server", "http://localhost", "--client-token", "secret", "--output", "html"}, cliConfig{})
+	if err == nil || err.Error() != "--output must be plain or json" {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func captureStdout(t *testing.T, fn func() error) string {
+	t.Helper()
+	original := os.Stdout
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = writer
+	defer func() { os.Stdout = original }()
+
+	runErr := fn()
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	output, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runErr != nil {
+		t.Fatalf("command failed: %v", runErr)
+	}
+	return string(output)
+}
+
+func TestGetRunnersIncludesOfflineRunners(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/runners" {
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+		if r.Header.Get("x-arondo-token") != "token-xyz" {
+			t.Fatalf("unexpected token: %s", r.Header.Get("x-arondo-token"))
+		}
+		_ = json.NewEncoder(w).Encode([]map[string]any{
+			{
+				"id":         "runner-online",
+				"name":       "online-box",
+				"hostname":   "online-host",
+				"ip":         "10.0.0.1",
+				"os":         "linux",
+				"arch":       "amd64",
+				"version":    "0.3.31",
+				"agents":     []string{"claude", "codex"},
+				"connected":  true,
+				"lastSeenAt": 1733640000000,
+			},
+			{
+				"id":         "runner-offline",
+				"name":       "offline-box",
+				"hostname":   "offline-host",
+				"os":         "darwin",
+				"arch":       "arm64",
+				"connected":  false,
+				"lastSeenAt": 1733500000000,
+			},
+		})
+	}))
+	defer server.Close()
+
+	c := &client{server: server.URL, token: "token-xyz", http: server.Client()}
+
+	plain := captureStdout(t, func() error {
+		return getRunners(c, getRunnersArguments{server: server.URL, token: "token-xyz", output: "plain"})
+	})
+	for _, want := range []string{"online-host", "offline-host", "[connected]", "[offline]", "last seen:"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("plain output missing %q:\n%s", want, plain)
+		}
+	}
+
+	jsonOutput := captureStdout(t, func() error {
+		return getRunners(c, getRunnersArguments{server: server.URL, token: "token-xyz", output: "json"})
+	})
+	var runners []runner
+	if err := json.Unmarshal([]byte(jsonOutput), &runners); err != nil {
+		t.Fatalf("invalid JSON output: %v\n%s", err, jsonOutput)
+	}
+	if len(runners) != 2 {
+		t.Fatalf("expected 2 runners, got %d", len(runners))
+	}
+	if !runners[0].Connected || runners[1].Connected {
+		t.Fatalf("unexpected connection states: %#v", runners)
+	}
+	if runners[1].LastSeenAt == 0 || runners[1].OS != "darwin" {
+		t.Fatalf("offline runner metadata was not decoded: %#v", runners[1])
+	}
+
+	filtered := captureStdout(t, func() error {
+		return getRunners(c, getRunnersArguments{server: server.URL, token: "token-xyz", runnerID: "runner-offline", output: "plain"})
+	})
+	if strings.Contains(filtered, "online-host") || !strings.Contains(filtered, "offline-host") {
+		t.Fatalf("runner filter did not apply:\n%s", filtered)
+	}
+
+	err := getRunners(c, getRunnersArguments{server: server.URL, token: "token-xyz", runnerID: "missing"})
+	if err == nil || err.Error() != `runner "missing" not found or not accessible` {
+		t.Fatalf("unexpected error for missing runner: %v", err)
 	}
 }

@@ -147,6 +147,9 @@ cat payload.json | arondo-cli decide
 Inspect runner readiness, quota, active sessions, and conversation history before delegating work:
 
 ```bash
+# List all accessible runners, including offline runners
+arondo-cli get-runners
+
 # Check agent availability on accessible runners (including quota reasons)
 arondo-cli get-agents
 
