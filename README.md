@@ -1,8 +1,9 @@
 Translated by AI([日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md))
 
-# Arondo
+# Arondo 
 
-Arondo is a mobile-first developer workspace that delegates coding tasks to AI agents and monitors executions across multiple machines. It follows a **Frontend + Server + Runner** architecture where lightweight Go-based Runners run on development machines and a central Server coordinates all operations.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="public/logo.svg"><img src="public/logo.svg" alt="Arondo logo" height="32"></picture> Arondo is a mobile-first developer workspace that delegates coding tasks to AI agents and monitors executions across multiple machines. It follows a **Frontend + Server + Runner** architecture where lightweight Go-based Runners run on development machines and a central Server coordinates all operations.
 
 - **Local-First Workflow**: While many coding agents offer similar remote capabilities, they typically require changing your workflow and moving your entire development environment to the cloud. Arondo is built for developers who want to keep their own machines at the center of their development workflow.
 - **Security & Sandboxing**: Arondo invokes agents with full permissions. Sandboxing and isolation belong at the underlying environment layer rather than trying to restrict an agent's behavior on the host. If your development environment is not already running inside a sandbox, please carefully consider the security risks.
