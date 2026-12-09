@@ -24,6 +24,7 @@ import {
   isBinaryNonPreviewFileName,
   getMimeType,
 } from "@/lib/media-types";
+import MiddleTruncatePath from "@/components/MiddleTruncatePath";
 
 const CHUNK_SIZE = 64 * 1024; // 64KB per chunk
 
@@ -566,7 +567,9 @@ export default function FileBrowserModal({ open, onClose, runnerId, initialPath 
 
   const listPanel = (
     <div className="fb-list-panel">
-      <div className="fs-current-path">{currentPath}</div>
+      <div className="fs-current-path fs-current-path-truncated" title={currentPath}>
+        <MiddleTruncatePath path={currentPath} />
+      </div>
       <div className="fs-list">
         {parentPath !== null && (
           <div className="fs-item fs-parent" onClick={() => navigateTo(parentPath)}>

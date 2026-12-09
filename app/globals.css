@@ -2789,6 +2789,43 @@ pre.agent-exec-output {
   border-right: 1px solid var(--border);
 }
 
+/* Keep the current path on a single line so the Go Up button never shifts. */
+.fs-current-path-truncated {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  flex-shrink: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.fs-current-path-truncated .middle-truncate {
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+}
+
+.fs-current-path-truncated .middle-truncate-suffix {
+  max-width: 75%;
+}
+
+/* Fixed-height file selector so the window does not resize with directory contents. */
+.chat-file-selector-modal {
+  height: min(520px, 80dvh);
+}
+
+.chat-file-selector-modal .modal-body {
+  overflow: hidden;
+}
+
+.chat-file-selector-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 @media (max-width: 640px) {
   .fb-list-panel {
     width: 100%;

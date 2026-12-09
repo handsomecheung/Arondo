@@ -12,7 +12,7 @@ import { ScheduleDateTimeInputs, defaultScheduleTime } from "@/components/Schedu
 import AgentCommandArgumentsModal from "@/components/modals/AgentCommandArgumentsModal";
 import type { Session, Runner, Message, Project, TodoTrigger } from "@/types/home";
 import type { ExecCardInfo } from "@/lib/homeUtils";
-import { formatTime, execCardInfoToItem, autoResizeTextarea, splitPathForMiddleTruncate } from "@/lib/homeUtils";
+import { formatTime, execCardInfoToItem, autoResizeTextarea } from "@/lib/homeUtils";
 import {
   IconLogo, IconPlus, IconSend, IconCheck,
   IconPlay, IconTerminal, IconEdit, IconTrash,
@@ -28,15 +28,7 @@ import { getEffectiveModel, getEffortChoices, getFamilyDefaultModel, isEffortAge
 import AgentDropdownMenu, { availableAgentItems } from "@/components/AgentDropdownMenu";
 import SessionAgentSwitchMenu from "@/components/SessionAgentSwitchMenu";
 import ModelDropdownMenu from "@/components/ModelDropdownMenu";
-
-function MiddleTruncatePath({ path, className }: { path: string; className?: string }) {
-  const { prefix, suffix } = splitPathForMiddleTruncate(path);
-  return (
-    <span className={`middle-truncate ${className || ""}`} title={path}>
-      <span className="middle-truncate-prefix">{prefix}</span><span className="middle-truncate-suffix">{suffix}</span>
-    </span>
-  );
-}
+import MiddleTruncatePath from "@/components/MiddleTruncatePath";
 
 const CHAT_INPUT_TIP_INTERVAL_MS = 30000;
 

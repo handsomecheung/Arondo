@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { IconX, IconCornerLeftUp, IconFolder, IconFile } from "@/components/Icons";
+import MiddleTruncatePath from "@/components/MiddleTruncatePath";
 
 interface Props {
   open: boolean;
@@ -9,7 +10,6 @@ interface Props {
   parentPath: string | null;
   entries: { name: string; path: string; isDir: boolean }[];
   loading: boolean;
-  projectRoot: string;
   onSelect: (path: string) => void;
 }
 
@@ -21,7 +21,6 @@ export default function ChatFileSelectorModal({
   parentPath,
   entries,
   loading,
-  projectRoot,
   onSelect,
 }: Props) {
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
@@ -58,7 +57,7 @@ export default function ChatFileSelectorModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal chat-file-selector-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <span className="modal-title">Select File or Directory</span>
           <button className="modal-close-btn" onClick={onClose} aria-label="Close modal">
@@ -66,15 +65,10 @@ export default function ChatFileSelectorModal({
           </button>
         </div>
         <div className="modal-body">
-          <div className="fs-current-path">
-            {currentPath}
-            {currentPath !== projectRoot && !currentPath.startsWith(projectRoot + "/") && (
-              <span style={{ marginLeft: 8, fontSize: 11, color: "var(--text-muted)" }}>
-                (outside project)
-              </span>
-            )}
+          <div className="fs-current-path fs-current-path-truncated" title={currentPath}>
+            <MiddleTruncatePath path={currentPath} />
           </div>
-          <div className="fs-list" style={{ maxHeight: "300px", overflowY: "auto" }}>
+          <div className="fs-list chat-file-selector-list">
             {parentPath !== null && (
               <div className="fs-item fs-parent" onClick={handleGoUp}>
                 <span className="fs-item-icon"><IconCornerLeftUp /></span>

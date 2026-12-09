@@ -2066,9 +2066,6 @@ export default function HomePage() {
         parentPath={chatFsParentPath}
         entries={chatFsEntries}
         loading={chatFsLoading}
-        projectRoot={chatFsMode === "project-run"
-          ? projects.find((project) => project.id === selectedProjectId)?.repoPath || "/"
-          : selectedSession?.repoPath || repoPath || "/"}
         onSelect={handleSelectChatFsItem}
       />
 
