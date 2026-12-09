@@ -189,7 +189,7 @@ export default function ProjectPanel({
             <IconPlay /> Run Script
           </button>
           {runScriptMenuOpen && (
-            <div className="session-dropdown-menu" style={{ right: 0, top: "calc(100% + 6px)", zIndex: 20 }}>
+            <div className="session-dropdown-menu script-history-menu" style={{ right: 0, top: "calc(100% + 6px)", zIndex: 20 }}>
               {topHistoryCommands.map((command) => (
                 <button
                   key={command}
@@ -197,7 +197,7 @@ export default function ProjectPanel({
                   title={command}
                   onClick={() => { setRunScriptMenuOpen(false); onRunProjectScript(command); }}
                 >
-                  {command}
+                  <span className="menu-item-label">{command}</span>
                 </button>
               ))}
               <button className="menu-item" onClick={() => { setRunScriptMenuOpen(false); onSelectProjectScriptFile(); }}>

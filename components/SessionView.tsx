@@ -851,7 +851,7 @@ export default function SessionView({
                             id={`menu-run-history-${command.replace(/\s+/g, "-")}`}
                             title={command}
                           >
-                            {command}
+                            <span className="menu-item-label">{command}</span>
                           </button>
                         ))}
                         <button
