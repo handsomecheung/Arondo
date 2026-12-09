@@ -774,7 +774,7 @@ func run(argv []string) error {
 			}
 			uploadRunnerID = existing.RunnerID
 		} else {
-			if uploadRunnerID == "" {
+			if uploadRunnerID == "" && !args.automation && !args.noProject {
 				hostname, err := os.Hostname()
 				if err != nil {
 					return err
@@ -785,7 +785,6 @@ func run(argv []string) error {
 					return err
 				}
 			}
-			args.runnerID = uploadRunnerID
 			args.newSessionID, err = newSessionID()
 			if err != nil {
 				return err
@@ -795,8 +794,14 @@ func run(argv []string) error {
 		if uploadSessionID == "" {
 			uploadSessionID = args.newSessionID
 		}
-		if err := c.attachFiles(&args, uploadRunnerID, uploadSessionID); err != nil {
+		uploadRunnerID, err = c.attachFiles(&args, uploadRunnerID, uploadSessionID)
+		if err != nil {
 			return err
+		}
+		// The server may have picked the runner for a project-free upload; pin
+		// the session to it so the agent runs where the files were uploaded.
+		if args.sessionID == "" {
+			args.runnerID = uploadRunnerID
 		}
 	}
 	sessionID := args.sessionID

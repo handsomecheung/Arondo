@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -58,6 +60,75 @@ func TestAutomationCreationPayloads(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// An automation session with an attachment must keep the same runner selection
+// behavior as one without attachments: when no runner is specified, the server
+// picks the runner instead of the CLI requiring a hostname match, and that
+// runner is reused for the session so the attachment path stays valid.
+func TestAutomationWithAttachmentDoesNotRequireRunner(t *testing.T) {
+	var createdPayload map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/runners":
+			_ = json.NewEncoder(w).Encode([]map[string]any{})
+		case "/api/upload":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"runnerId":       "auto-runner",
+				"path":           "/runner/tmp/report.txt",
+				"serverFilename": "report.txt",
+			})
+		case "/api/sessions":
+			if err := json.NewDecoder(r.Body).Decode(&createdPayload); err != nil {
+				t.Error(err)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":       "automation-session",
+				"runnerId": "auto-runner",
+				"repoPath": "/runner/tmp/automation-workspace",
+				"status":   "done",
+			})
+		case "/api/sessions/automation-session":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":     "automation-session",
+				"status": "done",
+			})
+		case "/api/messages":
+			_ = json.NewEncoder(w).Encode([]map[string]any{})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	attachment := filepath.Join(t.TempDir(), "report.txt")
+	if err := os.WriteFile(attachment, []byte("report"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	err := run([]string{
+		"send",
+		"--server", server.URL,
+		"--client-token", "secret",
+		"--automation",
+		"--attach", attachment,
+		"--poll-interval", "0.01",
+		"Do work",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error running automation send with an attachment: %v", err)
+	}
+	if createdPayload["automation"] != true {
+		t.Fatalf("expected automation payload, got %#v", createdPayload)
+	}
+	if createdPayload["runnerId"] != "auto-runner" {
+		t.Fatalf("expected the server-selected runner to be reused for the session, got %#v", createdPayload["runnerId"])
+	}
+	for _, key := range []string{"repoPath", "noProject"} {
+		if _, found := createdPayload[key]; found {
+			t.Fatalf("automation payload must omit %s", key)
+		}
 	}
 }
 

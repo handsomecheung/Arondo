@@ -9,6 +9,7 @@ import { getArondoToken, isValidToken, getUuidByToken } from "@/lib/auth";
 import { dispatchCreateSession } from "@/lib/session-actions";
 import { getProjectReadiness } from "@/lib/project-readiness";
 import { resolveStoredAgentCommand } from "@/lib/agentCommands.server";
+import { pickRandomAllowedRunnerId } from "@/lib/runner-selection";
 
 const MAX_SESSION_NAME_LENGTH = 80;
 
@@ -82,18 +83,6 @@ export async function GET(request: NextRequest) {
   }
 
   return NextResponse.json(valid);
-}
-
-async function pickRandomAllowedRunnerId(token: string | null): Promise<string | undefined> {
-  const connected = runnerManager.getRunners();
-  const allowed: string[] = [];
-  for (const r of connected) {
-    if (await runnerManager.isTokenAllowedForRunnerId(r.id, token)) {
-      allowed.push(r.id);
-    }
-  }
-  if (allowed.length === 0) return undefined;
-  return allowed[Math.floor(Math.random() * allowed.length)];
 }
 
 export async function POST(req: NextRequest) {

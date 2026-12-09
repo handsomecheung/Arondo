@@ -50,82 +50,90 @@ func newSessionID() (string, error) {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:]), nil
 }
 
-func (c *client) uploadFile(path, runnerID, sessionID string) (attachedFile, string, error) {
+func (c *client) uploadFile(path, runnerID, sessionID string) (attachedFile, string, string, error) {
 	contents, err := os.ReadFile(path)
 	if err != nil {
-		return attachedFile{}, "", err
+		return attachedFile{}, "", "", err
 	}
 	name := filepath.Base(path)
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	part, err := writer.CreateFormFile("file", name)
 	if err != nil {
-		return attachedFile{}, "", err
+		return attachedFile{}, "", "", err
 	}
 	if _, err := part.Write(contents); err != nil {
-		return attachedFile{}, "", err
+		return attachedFile{}, "", "", err
 	}
 	_ = writer.WriteField("runner", runnerID)
 	_ = writer.WriteField("sessionId", sessionID)
 	if err := writer.Close(); err != nil {
-		return attachedFile{}, "", err
+		return attachedFile{}, "", "", err
 	}
 
 	request, err := http.NewRequest(http.MethodPost, strings.TrimRight(c.server, "/")+"/api/upload", &body)
 	if err != nil {
-		return attachedFile{}, "", err
+		return attachedFile{}, "", "", err
 	}
 	request.Header.Set("x-arondo-token", c.token)
 	request.Header.Set("Content-Type", writer.FormDataContentType())
 	response, err := c.http.Do(request)
 	if err != nil {
-		return attachedFile{}, "", err
+		return attachedFile{}, "", "", err
 	}
 	defer response.Body.Close()
 	raw, err := io.ReadAll(response.Body)
 	if err != nil {
-		return attachedFile{}, "", err
+		return attachedFile{}, "", "", err
 	}
 	if response.StatusCode != http.StatusOK {
 		apiBody := map[string]any{"error": string(raw)}
 		_ = json.Unmarshal(raw, &apiBody)
-		return attachedFile{}, "", fmt.Errorf("upload %s failed (%d): %v", name, response.StatusCode, apiBody["error"])
+		return attachedFile{}, "", "", fmt.Errorf("upload %s failed (%d): %v", name, response.StatusCode, apiBody["error"])
 	}
 	var result struct {
 		Path           string `json:"path"`
 		ServerFilename string `json:"serverFilename"`
+		RunnerID       string `json:"runnerId"`
 	}
 	if err := json.Unmarshal(raw, &result); err != nil {
-		return attachedFile{}, "", err
+		return attachedFile{}, "", "", err
 	}
 	if result.Path == "" {
-		return attachedFile{}, "", errors.New("upload response did not include a runner path")
+		return attachedFile{}, "", "", errors.New("upload response did not include a runner path")
+	}
+	if result.RunnerID != "" {
+		runnerID = result.RunnerID
+	}
+	if runnerID == "" {
+		return attachedFile{}, "", "", errors.New("upload response did not identify the selected runner")
 	}
 	return attachedFile{
 		Name:           name,
 		ServerFilename: result.ServerFilename,
 		Size:           int64(len(contents)),
 		MimeType:       mime.TypeByExtension(filepath.Ext(name)),
-	}, result.Path, nil
+	}, result.Path, runnerID, nil
 }
 
 // Mirrors the web UI: the displayed message lists file names while the agent
 // prompt carries the runner-local paths.
-func (c *client) attachFiles(args *arguments, runnerID, sessionID string) error {
+func (c *client) attachFiles(args *arguments, runnerID, sessionID string) (string, error) {
 	var notes, pathNotes []string
 	for _, path := range args.attachments {
 		fmt.Fprintf(os.Stderr, "Uploading %s...\n", path)
-		file, runnerPath, err := c.uploadFile(path, runnerID, sessionID)
+		file, runnerPath, resolvedRunnerID, err := c.uploadFile(path, runnerID, sessionID)
 		if err != nil {
-			return err
+			return "", err
 		}
+		runnerID = resolvedRunnerID
 		args.files = append(args.files, file)
 		notes = append(notes, "📎 Uploaded a file: "+file.Name)
 		pathNotes = append(pathNotes, "Uploaded file path: "+runnerPath)
 	}
 	args.displayMessage = args.prompt + "\n" + strings.Join(notes, "\n")
 	args.agentPrompt = args.prompt + "\n\n" + strings.Join(pathNotes, "\n")
-	return nil
+	return runnerID, nil
 }
 
 func applyMessageFiles(payload map[string]any, args arguments) {

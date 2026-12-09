@@ -4,23 +4,35 @@ import { runnerManager } from "@/lib/runner-manager";
 import { getArondoToken, verifyRunnerPermission } from "@/lib/auth";
 import { getConfigDir } from "@/lib/config";
 import { writeLockedFile } from "@/lib/fileLock";
+import { pickRandomAllowedRunnerId } from "@/lib/runner-selection";
 
 const MAX_UPLOAD_SIZE = 50 * 1024 * 1024; // 50MB
 
 export async function POST(request: NextRequest) {
   const formData = await request.formData();
   const file = formData.get("file");
-  const runnerId = formData.get("runner");
+  const runnerInput = formData.get("runner");
   const sessionId = formData.get("sessionId");
 
-  if (!(file instanceof File) || typeof runnerId !== "string" || !runnerId) {
+  if (!(file instanceof File)) {
     return NextResponse.json(
-      { error: "file and runner are required" },
+      { error: "file is required" },
       { status: 400 }
     );
   }
 
   const token = getArondoToken(request);
+  let runnerId = typeof runnerInput === "string" ? runnerInput.trim() : "";
+  if (!runnerId) {
+    runnerId = (await pickRandomAllowedRunnerId(token)) ?? "";
+    if (!runnerId) {
+      return NextResponse.json(
+        { error: "No available runners" },
+        { status: 400 }
+      );
+    }
+  }
+
   if (!(await verifyRunnerPermission(runnerId, token))) {
     return NextResponse.json(
       { error: "Forbidden" },
@@ -68,6 +80,7 @@ export async function POST(request: NextRequest) {
     );
 
     return NextResponse.json({
+      runnerId,
       path: result.path,
       dir: result.dir,
       serverFilename,
