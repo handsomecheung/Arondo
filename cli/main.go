@@ -39,7 +39,7 @@ Options:
   --automation                 Create a hidden automation session in a dedicated runner workspace
   --no-path                    Create the session in a dedicated temporary directory without a project path
   --once                       Allow only a single message in the session (requires --automation)
-  --cache <mode>               Cache single-use session results: on or off (default: off, requires --once)
+  --cache <mode>               Cache single-use session results: on or off (default: off, requires --once; --attach contents are part of the key)
   --session-id <id>            Send the message to an existing session
   --resume                     Resume the most recently updated session for the runner and repository path
   --confirmation <value>       Resolve a needs-confirmation response: auto, draft, or force
@@ -73,7 +73,7 @@ type arguments struct {
 	noProject, automation, resume, once, freeModelsFirst                                                     bool
 	attachments                                                                                              []string
 	files                                                                                                    []attachedFile
-	displayMessage, agentPrompt, newSessionID                                                                string
+	displayMessage, agentPrompt, newSessionID, cacheKey                                                      string
 }
 
 type apiError struct {
@@ -395,6 +395,9 @@ func (c *client) createSession(args arguments, force bool) (session, error) {
 	}
 	if args.cache != "" {
 		payload["cache"] = args.cache
+	}
+	if args.cache == "on" && args.cacheKey != "" {
+		payload["cacheKey"] = args.cacheKey
 	}
 	if args.runnerID != "" {
 		payload["runnerId"] = args.runnerID

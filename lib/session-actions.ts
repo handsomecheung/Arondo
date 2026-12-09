@@ -16,6 +16,7 @@ import {
   getSessionLog,
   readOnceCache,
   getPromptHash,
+  isOnceCacheKey,
   getAgentModelsConfig,
   type DetachedAgentKind,
   type MessageFile,
@@ -491,7 +492,7 @@ export async function dispatchCreateSession(
   repoPath: string,
   agentType: string,
   prompt: string,
-  opts: { id?: string; name?: string; tokenUuid?: string; displayMessage?: string; noProject?: boolean; automation?: boolean; once?: boolean; cache?: "on" | "off"; files?: MessageFile[]; model?: string; freeModelsFirst?: boolean } = {},
+  opts: { id?: string; name?: string; tokenUuid?: string; displayMessage?: string; noProject?: boolean; automation?: boolean; once?: boolean; cache?: "on" | "off"; cacheKey?: string; files?: MessageFile[]; model?: string; freeModelsFirst?: boolean } = {},
 ): Promise<ActionResult> {
   const taskStartedAt = Date.now();
   const trimmedPrompt = prompt.trim();
@@ -499,9 +500,14 @@ export async function dispatchCreateSession(
     return { ok: false, error: "prompt is required", status: 400 };
   }
   const displayMessage = opts.displayMessage?.trim() || trimmedPrompt;
+  // Cache-on runs are single-use, so the key is resolved once and reused when
+  // the output is written back after the agent finishes.
+  const cacheKey = opts.cache === "on"
+    ? (isOnceCacheKey(opts.cacheKey) ? opts.cacheKey : getPromptHash(trimmedPrompt))
+    : undefined;
 
-  if (opts.cache === "on") {
-    const cachedOutput = await readOnceCache(trimmedPrompt);
+  if (cacheKey) {
+    const cachedOutput = await readOnceCache(cacheKey);
     if (cachedOutput !== null) {
       const session = await createSession({
         id: opts.id,
@@ -515,6 +521,7 @@ export async function dispatchCreateSession(
         tokenUuid: opts.tokenUuid,
         once: opts.once ? true : undefined,
         cache: "on",
+        cacheKey,
       }, { noProject: opts.noProject, automation: opts.automation });
 
       await updateSession(session.id, { status: "done" });
@@ -531,15 +538,14 @@ export async function dispatchCreateSession(
       });
       eventBus.publish({ type: "message_added", payload: userMessage });
 
-      const promptHash = getPromptHash(trimmedPrompt);
       const systemMessageId = crypto.randomUUID();
       const systemMsg = await addMessage({
         id: systemMessageId,
         sessionId: session.id,
         role: "system",
-        content: `⚙️ Executing command:\n\`\`\`bash\n[cached: ${promptHash}]\n\`\`\``,
+        content: `⚙️ Executing command:\n\`\`\`bash\n[cached: ${cacheKey}]\n\`\`\``,
         type: "agent-run",
-        command: `[cached: ${promptHash}]`,
+        command: `[cached: ${cacheKey}]`,
         resolvedAgentType: agentType,
         prompt: trimmedPrompt,
         cache: "on",
@@ -588,6 +594,7 @@ export async function dispatchCreateSession(
       tokenUuid: opts.tokenUuid,
       once: opts.once ? true : undefined,
       cache: opts.cache === "on" ? "on" : undefined,
+      cacheKey,
     }, { noProject: opts.noProject, automation: opts.automation });
 
     const userMessage = await addMessage({
@@ -667,6 +674,7 @@ export async function dispatchCreateSession(
     tokenUuid: opts.tokenUuid,
     once: opts.once ? true : undefined,
     cache: opts.cache === "on" ? "on" : undefined,
+    cacheKey,
     ...(agentType === "auto" ? {
       autoLockedAgentType: resolvedType,
       autoLockedAgentModel: resolved.model ?? undefined,

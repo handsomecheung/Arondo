@@ -23,6 +23,9 @@ func (c *client) createQueuedSession(args arguments, trigger string) (session, e
 		if args.cache != "" {
 			payload["cache"] = args.cache
 		}
+		if args.cache == "on" && args.cacheKey != "" {
+			payload["cacheKey"] = args.cacheKey
+		}
 	} else if args.noProject {
 		payload["noProject"] = true
 	} else {

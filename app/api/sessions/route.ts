@@ -2,7 +2,7 @@ import { getShowAutomationSessions } from "@/lib/automation";
 import path from "path";
 import os from "os";
 import { NextRequest, NextResponse } from "next/server";
-import { getSessions, getProjects, deleteSession, archiveSession, createSession, addTodoMessage, getSession, isSessionArchived, getSessionArchiveAgeMs, getAutomationSessionRetentionHours, type MessageFile } from "@/lib/store";
+import { getSessions, getProjects, deleteSession, archiveSession, createSession, addTodoMessage, getSession, isSessionArchived, getSessionArchiveAgeMs, getAutomationSessionRetentionHours, isOnceCacheKey, type MessageFile } from "@/lib/store";
 import { eventBus } from "@/lib/event-bus";
 import { runnerManager } from "@/lib/runner-manager";
 import { getArondoToken, isValidToken, getUuidByToken } from "@/lib/auth";
@@ -88,7 +88,7 @@ export async function GET(request: NextRequest) {
 export async function POST(req: NextRequest) {
   const token = getArondoToken(req);
   const body = await req.json();
-  const { id: idInput, prompt, message, repoPath: repoPathInput, tempDir, automation, noProject: noProjectInput, once, cache, agentType = "auto", runnerId: runnerIdInput, name, isDraft, draftTrigger = "codebaseReady", draftAt, force, files, model, freeModelsFirst } = body as {
+  const { id: idInput, prompt, message, repoPath: repoPathInput, tempDir, automation, noProject: noProjectInput, once, cache, cacheKey: cacheKeyInput, agentType = "auto", runnerId: runnerIdInput, name, isDraft, draftTrigger = "codebaseReady", draftAt, force, files, model, freeModelsFirst } = body as {
     id?: string;
     prompt: string;
     message?: string;
@@ -98,6 +98,7 @@ export async function POST(req: NextRequest) {
     automation?: boolean;
     once?: boolean;
     cache?: "on" | "off";
+    cacheKey?: string;
     agentType?: string;
     runnerId?: string;
     name?: string;
@@ -143,6 +144,18 @@ export async function POST(req: NextRequest) {
     }
     if (!once) {
       return NextResponse.json({ error: "cache can only be used when once is set" }, { status: 400 });
+    }
+  }
+
+  // Clients that attach files fingerprint the prompt and the file contents into
+  // a cache key, because the agent prompt contains per-run upload paths.
+  const cacheKey = cacheKeyInput === undefined || cacheKeyInput === "" ? undefined : cacheKeyInput;
+  if (cacheKey !== undefined) {
+    if (cache !== "on") {
+      return NextResponse.json({ error: "cacheKey can only be used when cache is on" }, { status: 400 });
+    }
+    if (!isOnceCacheKey(cacheKey)) {
+      return NextResponse.json({ error: "cacheKey must be a 64-character sha256 hex string" }, { status: 400 });
     }
   }
 
@@ -221,6 +234,7 @@ export async function POST(req: NextRequest) {
       tokenUuid: getUuidByToken(token) || undefined,
       once: once ? true : undefined,
       cache: cache === "on" ? "on" : undefined,
+      cacheKey,
     }, { noProject, automation });
     eventBus.publish({ type: "session_updated", payload: session });
     return NextResponse.json(session, { status: 201 });
@@ -241,6 +255,7 @@ export async function POST(req: NextRequest) {
       tokenUuid: getUuidByToken(token) || undefined,
       once: once ? true : undefined,
       cache: cache === "on" ? "on" : undefined,
+      cacheKey,
     }, { noProject, automation });
     const todoMessage = await addTodoMessage(session.id, {
       content: trimmedMessage,
@@ -274,6 +289,7 @@ export async function POST(req: NextRequest) {
     noProject,
     once,
     cache,
+    cacheKey,
     files,
     model: model?.trim() || undefined,
     freeModelsFirst: freeModelsFirst ? true : undefined,

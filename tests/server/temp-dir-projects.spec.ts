@@ -357,9 +357,9 @@ test.describe('Retired tempDir migration and single-use automation sessions', ()
 
   test('expires cached output after seven days without deleting it', async () => {
     const prompt = `expired cache test ${crypto.randomUUID()}`;
-    await writeOnceCache(prompt, 'EXPIRED CACHED OUTPUT');
-
     const promptHash = crypto.createHash('sha256').update(prompt.trim()).digest('hex');
+    await writeOnceCache(promptHash, 'EXPIRED CACHED OUTPUT');
+
     const metadataPath = path.join(CONFIG_DIR, 'cache', 'once', `${promptHash}.meta.json`);
     const metadata = JSON.parse(await fs.readFile(metadataPath, 'utf-8'));
     expect(metadata.createdAt).toEqual(expect.any(Number));
@@ -370,7 +370,7 @@ test.describe('Retired tempDir migration and single-use automation sessions', ()
     );
 
     await expect(fs.stat(path.join(CONFIG_DIR, 'cache', 'once', promptHash))).resolves.toBeDefined();
-    await expect(readOnceCache(prompt)).resolves.toBeNull();
+    await expect(readOnceCache(promptHash)).resolves.toBeNull();
   });
 
   test('deletes once cache when cached session is deleted', async ({ request }) => {
@@ -408,6 +408,6 @@ test.describe('Retired tempDir migration and single-use automation sessions', ()
 
     await expect(fs.stat(path.join(cacheDir, promptHash))).rejects.toThrow();
     await expect(fs.stat(path.join(cacheDir, `${promptHash}.meta.json`))).rejects.toThrow();
-    await expect(readOnceCache(prompt)).resolves.toBeNull();
+    await expect(readOnceCache(promptHash)).resolves.toBeNull();
   });
 });

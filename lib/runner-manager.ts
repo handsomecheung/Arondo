@@ -14,6 +14,8 @@ import {
   getRunningSessionScriptRuns,
   isGenSubSessionId,
   writeOnceCache,
+  getPromptHash,
+  isOnceCacheKey,
   deriveSessionCompletion,
 } from "./store";
 import {
@@ -2056,10 +2058,17 @@ class RunnerManager {
       const msgIdx = messages.findIndex((m) => m.id === ctx.messageId);
       const lastUserMsg = [...messages.slice(0, msgIdx)].reverse().find((m) => m.role === "user");
       const promptToCache = ctx.prompt || lastUserMsg?.prompt || lastUserMsg?.content;
-      if (promptToCache) {
+      // A client-supplied key (attachment fingerprint) takes precedence over
+      // the prompt hash so reads and writes address the same entry.
+      const cacheKey = isOnceCacheKey(session?.cacheKey)
+        ? session.cacheKey
+        : promptToCache
+          ? getPromptHash(promptToCache)
+          : undefined;
+      if (cacheKey) {
         try {
           const log = await getSessionLog(ctx.sessionId, ctx.messageId, "agent");
-          await writeOnceCache(promptToCache, log);
+          await writeOnceCache(cacheKey, log);
         } catch (err) {
           console.error("[runner-manager] failed to write once cache:", err);
         }

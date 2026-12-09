@@ -130,6 +130,9 @@ export interface Session {
   // Set to true if the session only allows a single message (automation).
   once?: boolean;
   cache?: "on" | "off";
+  // Cache key used for the session's cached result. Clients that fingerprint
+  // attachments supply it; otherwise it is derived from the prompt.
+  cacheKey?: string;
   // Set when the session was created without a Project.
   noProject?: boolean;
   automation?: boolean;
@@ -210,27 +213,40 @@ export interface Message {
 
 const ONCE_CACHE_DIR = path.join(CONFIG_DIR, "cache", "once");
 const ONCE_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const ONCE_CACHE_KEY_PATTERN = /^[a-f0-9]{64}$/;
 
 interface OnceCacheMetadata {
   createdAt: number;
+}
+
+/**
+ * Cache keys are sha256 hex digests. They are usually derived from the prompt,
+ * but clients that attach files may supply their own key so the file contents
+ * participate in the key instead of the volatile runner-side upload paths.
+ */
+export function isOnceCacheKey(value: unknown): value is string {
+  return typeof value === "string" && ONCE_CACHE_KEY_PATTERN.test(value);
 }
 
 export function getPromptHash(prompt: string): string {
   return crypto.createHash("sha256").update(prompt.trim()).digest("hex");
 }
 
-export function getOnceCacheFilePath(prompt: string): string {
-  return path.join(ONCE_CACHE_DIR, getPromptHash(prompt));
+export function getOnceCacheFilePath(key: string): string {
+  if (!isOnceCacheKey(key)) {
+    throw new Error(`invalid once cache key: ${key}`);
+  }
+  return path.join(ONCE_CACHE_DIR, key);
 }
 
-export function getOnceCacheMetadataFilePath(prompt: string): string {
-  return `${getOnceCacheFilePath(prompt)}.meta.json`;
+export function getOnceCacheMetadataFilePath(key: string): string {
+  return `${getOnceCacheFilePath(key)}.meta.json`;
 }
 
-export async function readOnceCache(prompt: string): Promise<string | null> {
+export async function readOnceCache(key: string): Promise<string | null> {
   try {
-    const filePath = getOnceCacheFilePath(prompt);
-    const metadataPath = getOnceCacheMetadataFilePath(prompt);
+    const filePath = getOnceCacheFilePath(key);
+    const metadataPath = getOnceCacheMetadataFilePath(key);
     const metadata = JSON.parse(await fs.readFile(metadataPath, "utf-8")) as OnceCacheMetadata;
     const age = Date.now() - metadata.createdAt;
     if (!Number.isFinite(metadata.createdAt) || age < 0 || age >= ONCE_CACHE_TTL_MS) {
@@ -242,18 +258,18 @@ export async function readOnceCache(prompt: string): Promise<string | null> {
   }
 }
 
-export async function writeOnceCache(prompt: string, output: string): Promise<void> {
-  const filePath = getOnceCacheFilePath(prompt);
+export async function writeOnceCache(key: string, output: string): Promise<void> {
+  const filePath = getOnceCacheFilePath(key);
   await writeLockedFile(filePath, output);
   await writeLockedFile(
-    getOnceCacheMetadataFilePath(prompt),
+    getOnceCacheMetadataFilePath(key),
     JSON.stringify({ createdAt: Date.now() } satisfies OnceCacheMetadata, null, 2),
   );
 }
 
-export async function deleteOnceCache(prompt: string): Promise<void> {
-  const filePath = getOnceCacheFilePath(prompt);
-  const metadataPath = getOnceCacheMetadataFilePath(prompt);
+export async function deleteOnceCache(key: string): Promise<void> {
+  const filePath = getOnceCacheFilePath(key);
+  const metadataPath = getOnceCacheMetadataFilePath(key);
   await Promise.all([
     fs.rm(filePath, { force: true }),
     fs.rm(metadataPath, { force: true }),
@@ -970,14 +986,15 @@ export async function deleteSession(id: string): Promise<void> {
     const messages = await getMessages(id);
     const hasCache = session?.cache === "on" || messages.some((m) => m.cache === "on");
     if (hasCache) {
+      const cacheKeys = new Set<string>();
+      if (isOnceCacheKey(session?.cacheKey)) cacheKeys.add(session.cacheKey);
       for (const m of messages) {
-        if (m.role === "user") {
-          const prompt = m.prompt || m.content;
-          if (prompt) {
-            await deleteOnceCache(prompt);
-          }
-        }
+        // Legacy entries were keyed by the prompt hash.
+        if (m.role !== "user") continue;
+        const prompt = m.prompt || m.content;
+        if (prompt) cacheKeys.add(getPromptHash(prompt));
       }
+      await Promise.all([...cacheKeys].map((key) => deleteOnceCache(key)));
     }
   } catch {
     // Ignore errors reading session or messages during deletion
