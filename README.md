@@ -184,6 +184,9 @@ cli/arondo-cli send --resume "/commit"
 # Prefer OpenCode's free models for a new session (falls back when unavailable)
 cli/arondo-cli send --runner-id <runner_id> --free-first "Fix the failing test"
 
+# Attach local files (repeatable, max 50 MB each) to a new or existing session
+cli/arondo-cli send --resume --attach ./error.log --attach ./screenshot.png "Why does this fail?"
+
 # Run fast categorical decisions via TypeSafe AI Jev System One
 cli/arondo-cli decide '{"questions":{"is_urgent":{"type":"noul","instructions":"Conveys urgency"}}}'
 

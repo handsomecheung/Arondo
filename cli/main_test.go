@@ -1221,3 +1221,20 @@ func TestGetRunnersIncludesOfflineRunners(t *testing.T) {
 		t.Fatalf("unexpected error for missing runner: %v", err)
 	}
 }
+
+func TestParseArgsAttach(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args, err := parseArgs([]string{"--server", "http://s", "--client-token", "t", "--attach", file, "--attach=" + file, "hi"}, cliConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(args.attachments) != 2 {
+		t.Fatalf("attachments = %v", args.attachments)
+	}
+	if _, err := parseArgs([]string{"--server", "http://s", "--client-token", "t", "--attach", file + ".missing", "hi"}, cliConfig{}); err == nil {
+		t.Fatal("expected error for missing file")
+	}
+}

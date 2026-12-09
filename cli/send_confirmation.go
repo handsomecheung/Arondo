@@ -11,6 +11,10 @@ import (
 
 func (c *client) createQueuedSession(args arguments, trigger string) (session, error) {
 	payload := map[string]any{"prompt": args.prompt, "agentType": args.agentType, "isDraft": true, "draftTrigger": trigger}
+	applyMessageFiles(payload, args)
+	if args.newSessionID != "" {
+		payload["id"] = args.newSessionID
+	}
 	if args.automation {
 		payload["automation"] = true
 		if args.once {
@@ -33,6 +37,7 @@ func (c *client) createQueuedSession(args arguments, trigger string) (session, e
 
 func (c *client) queueMessage(sessionID string, args arguments, trigger string) error {
 	payload := map[string]any{"message": args.prompt, "trigger": map[string]any{"kind": trigger}}
+	applyMessageFiles(payload, args)
 	return c.request(http.MethodPost, "/api/sessions/"+url.PathEscape(sessionID)+"/todo-messages", payload, &map[string]any{})
 }
 

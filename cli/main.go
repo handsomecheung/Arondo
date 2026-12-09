@@ -44,6 +44,7 @@ Options:
   --resume                     Resume the most recently updated session for the runner and repository path
   --confirmation <value>       Resolve a needs-confirmation response: auto, draft, or force
   --agent <type>               auto, antigravity, claude, codex, opencode, pi, or decision (default: auto)
+  --attach <file>              Upload a local file and attach it to the message (repeatable, max 50 MB each)
   --free-first                 New sessions only: prefer OpenCode free models
   --poll-interval <seconds>    Seconds between status polls (default: 3)
   --timeout <seconds>          Maximum seconds to wait for completion (default: 600)
@@ -70,6 +71,9 @@ type arguments struct {
 	server, token, runnerID, runnerName, repoPath, sessionID, agentType, prompt, output, confirmation, cache string
 	pollInterval, timeout                                                                                    float64
 	noProject, automation, resume, once, freeModelsFirst                                                     bool
+	attachments                                                                                              []string
+	files                                                                                                    []attachedFile
+	displayMessage, agentPrompt, newSessionID                                                                string
 }
 
 type apiError struct {
@@ -167,6 +171,20 @@ func parseArgs(argv []string, config cliConfig) (arguments, error) {
 		}
 
 		name, value, inline := strings.Cut(option, "=")
+		if name == "--attach" {
+			if !inline {
+				index++
+				if index >= len(argv) {
+					return arguments{}, fmt.Errorf("option %s requires a value", name)
+				}
+				value = argv[index]
+			}
+			if value == "" || strings.HasPrefix(value, "--") {
+				return arguments{}, fmt.Errorf("option %s requires a value", name)
+			}
+			args.attachments = append(args.attachments, value)
+			continue
+		}
 		if name == "--poll-interval" || name == "--timeout" {
 			if !inline {
 				index++
@@ -218,6 +236,9 @@ func parseArgs(argv []string, config cliConfig) (arguments, error) {
 	}
 	if args.prompt == "" {
 		return arguments{}, errors.New("a message is required")
+	}
+	if err := validateAttachments(args.attachments); err != nil {
+		return arguments{}, err
 	}
 	if args.runnerID != "" && args.runnerName != "" {
 		return arguments{}, errors.New("--runner-id cannot be used with --runner-name")
@@ -355,6 +376,10 @@ func (c *client) getSession(sessionID string) (session, error) {
 
 func (c *client) createSession(args arguments, force bool) (session, error) {
 	payload := map[string]any{"prompt": args.prompt, "agentType": args.agentType}
+	applyMessageFiles(payload, args)
+	if args.newSessionID != "" {
+		payload["id"] = args.newSessionID
+	}
 	if args.freeModelsFirst {
 		payload["freeModelsFirst"] = true
 	}
@@ -387,6 +412,7 @@ type sendMessageResult struct {
 
 func (c *client) sendMessage(sessionID string, args arguments, force bool) (sendMessageResult, error) {
 	payload := map[string]any{"message": args.prompt}
+	applyMessageFiles(payload, args)
 	if force {
 		payload["force"] = true
 	}
@@ -738,6 +764,40 @@ func run(argv []string) error {
 			return err
 		}
 		fmt.Fprintf(os.Stderr, "Resuming most recent session %s...\n", args.sessionID)
+	}
+	if len(args.attachments) > 0 {
+		uploadRunnerID := args.runnerID
+		if args.sessionID != "" {
+			existing, err := c.getSession(args.sessionID)
+			if err != nil {
+				return err
+			}
+			uploadRunnerID = existing.RunnerID
+		} else {
+			if uploadRunnerID == "" {
+				hostname, err := os.Hostname()
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(os.Stderr, "Resolving runner for hostname %s...\n", hostname)
+				uploadRunnerID, err = resolveRunnerID(c, hostname)
+				if err != nil {
+					return err
+				}
+			}
+			args.runnerID = uploadRunnerID
+			args.newSessionID, err = newSessionID()
+			if err != nil {
+				return err
+			}
+		}
+		uploadSessionID := args.sessionID
+		if uploadSessionID == "" {
+			uploadSessionID = args.newSessionID
+		}
+		if err := c.attachFiles(&args, uploadRunnerID, uploadSessionID); err != nil {
+			return err
+		}
 	}
 	sessionID := args.sessionID
 	queued := false
