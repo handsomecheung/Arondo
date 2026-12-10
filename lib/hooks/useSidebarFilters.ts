@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { Project, Runner } from "@/types/home";
 import { readSidebarFilterFromUrl, writeSidebarFilterToUrl } from "@/lib/homeUtils";
 
@@ -32,7 +32,16 @@ export function useSidebarFilters(projects: Project[], runners: Runner[]) {
     }
   }, [projects, projectFilter]);
 
+  // Only reflect user-driven changes in the URL. After returning from another
+  // page the filter is restored from session storage, and rewriting the URL
+  // here would race with the navigation's own history update.
+  const writtenFilterRef = useRef(
+    JSON.stringify({ runner: runnerFilter, project: projectFilter }),
+  );
   useEffect(() => {
+    const filter = JSON.stringify({ runner: runnerFilter, project: projectFilter });
+    if (filter === writtenFilterRef.current) return;
+    writtenFilterRef.current = filter;
     writeSidebarFilterToUrl({ runner: runnerFilter, project: projectFilter });
   }, [runnerFilter, projectFilter]);
 

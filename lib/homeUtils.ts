@@ -3,6 +3,7 @@ import type { Message, Session } from "@/types/home";
 
 export const DRAFT_STORAGE_PREFIX = "arondo:chat-draft:";
 export const GEN_DRAFT_STORAGE_KEY = `${DRAFT_STORAGE_PREFIX}gen`;
+export const SIDEBAR_FILTER_STORAGE_KEY = "arondo:sidebar-filter";
 
 // A session finished (done/error) since it was last opened, and the user
 // hasn't seen the outcome yet.
@@ -154,10 +155,24 @@ export function readUrlState(): { session: string | null; project: string | null
 export function readSidebarFilterFromUrl(): { runner: string | null; project: string | null } {
   if (typeof window === "undefined") return { runner: null, project: null };
   const params = new URLSearchParams(window.location.search);
-  return { runner: params.get("runner") || null, project: params.get("project") || null };
+  const fromUrl = { runner: params.get("runner") || null, project: params.get("project") || null };
+  if (fromUrl.runner || fromUrl.project) return fromUrl;
+
+  // Pages outside the dashboard (e.g. admin settings) do not carry the filter
+  // query, so fall back to the tab-scoped value when returning.
+  const stored = window.sessionStorage.getItem(SIDEBAR_FILTER_STORAGE_KEY);
+  if (!stored) return fromUrl;
+  const parsed = JSON.parse(stored) as { runner?: string | null; project?: string | null };
+  return { runner: parsed.runner || null, project: parsed.project || null };
 }
 
 export function writeSidebarFilterToUrl(filter: { runner: string | null; project: string | null }) {
+  if (filter.runner || filter.project) {
+    window.sessionStorage.setItem(SIDEBAR_FILTER_STORAGE_KEY, JSON.stringify(filter));
+  } else {
+    window.sessionStorage.removeItem(SIDEBAR_FILTER_STORAGE_KEY);
+  }
+
   const params = new URLSearchParams(window.location.search);
   if (filter.runner) params.set("runner", filter.runner);
   else params.delete("runner");
