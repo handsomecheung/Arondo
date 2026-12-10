@@ -47,7 +47,7 @@ export {
   parseModelList,
 };
 
-import type { LlmApiKeyName } from "./llm/config";
+import type { LlmApiKeySettingKey } from "./llm/config";
 import type { AgentFailureKind } from "./agent-failure-classifier";
 
 export interface AppSettings {
@@ -57,7 +57,7 @@ export interface AppSettings {
   showHiddenFiles?: boolean;
   showAutomationSessions?: boolean;
   enableAutomodel?: boolean;
-  llmApiKeys?: Partial<Record<LlmApiKeyName, string>>;
+  llmApiKeys?: Partial<Record<LlmApiKeySettingKey, string>>;
   agentModels?: AgentModelsConfig;
 }
 

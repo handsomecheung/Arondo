@@ -37,8 +37,32 @@ async function mockSettings(page: Page) {
       },
     },
     llmApiKeys: {
-      TYPESAFE_API_KEY: { configured: true, source: "settings", env: false },
-      OPENAI_API_KEY: { configured: true, source: "env", env: true },
+      ENV_TYPESAFE_API_KEY: {
+        configured: false,
+        envVarName: "MY_TYPESAFE_KEY",
+        customEnvVarName: "MY_TYPESAFE_KEY",
+        source: "none",
+      },
+      ENV_ANTHROPIC_API_KEY: {
+        configured: false,
+        envVarName: "ANTHROPIC_API_KEY",
+        source: "none",
+      },
+      ENV_OPENAI_API_KEY: {
+        configured: true,
+        envVarName: "OPENAI_API_KEY",
+        source: "env",
+      },
+      ENV_GOOGLE_GENERATIVE_AI_API_KEY: {
+        configured: false,
+        envVarName: "GOOGLE_GENERATIVE_AI_API_KEY",
+        source: "none",
+      },
+      ENV_GOOGLE_TTS_API_KEY: {
+        configured: false,
+        envVarName: "GOOGLE_TTS_API_KEY",
+        source: "none",
+      },
     },
   };
   page.on("request", (request) => {
@@ -56,12 +80,18 @@ async function mockSettings(page: Page) {
       const patch = route.request().postDataJSON();
       const { llmApiKeys, ...fields } = patch;
       settings = { ...settings, ...fields };
-      for (const [name, value] of Object.entries(llmApiKeys ?? {})) {
+      for (const [key, value] of Object.entries(llmApiKeys ?? {})) {
+        const defaultName = key.replace(/^ENV_/, "");
+        const customEnvVarName =
+          typeof value === "string" && value.trim() && value.trim() !== defaultName
+            ? value.trim()
+            : undefined;
         Object.assign(settings.llmApiKeys, {
-          [name]: {
-            configured: !!value,
-            source: value ? "settings" : "none",
-            env: false,
+          [key]: {
+            configured: key === "ENV_OPENAI_API_KEY" && !customEnvVarName,
+            envVarName: customEnvVarName ?? defaultName,
+            ...(customEnvVarName ? { customEnvVarName } : {}),
+            source: key === "ENV_OPENAI_API_KEY" && !customEnvVarName ? "env" : "none",
           },
         });
       }
@@ -172,25 +202,27 @@ for (const rules of [false, true]) {
   });
 }
 
-test("automodel enablement, API key edits and removals save together", async ({
+test("automodel enablement, API key env var edits and resets save together", async ({
   page,
 }) => {
   const { writes } = await mockSettings(page);
   await page.goto("/admin/settings/automodel");
+  await expect(page.getByLabel("Jev (TypeSafe AI)", { exact: true })).toHaveValue(
+    "MY_TYPESAFE_KEY",
+  );
   await page.getByRole("checkbox", { name: "Enable automodel" }).check();
-  await page.getByRole("button", { name: "Remove key", exact: true }).click();
-  await page.getByLabel("Anthropic", { exact: true }).fill("new-key");
-  await expect(page.getByLabel("OpenAI", { exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Reset to default", exact: true }).click();
+  await page.getByLabel("Anthropic", { exact: true }).fill("CUSTOM_ANTHROPIC_KEY");
   expect(writes).toEqual([]);
   await cancelAndReopen(page);
   await expect(page.getByRole("checkbox")).not.toBeChecked();
+  await expect(page.getByLabel("Jev (TypeSafe AI)", { exact: true })).toHaveValue(
+    "MY_TYPESAFE_KEY",
+  );
   await expect(page.getByLabel("Anthropic", { exact: true })).toHaveValue("");
-  await expect(
-    page.getByRole("button", { name: "Remove key", exact: true }),
-  ).toBeVisible();
   await page.getByRole("checkbox").check();
-  await page.getByRole("button", { name: "Remove key", exact: true }).click();
-  await page.getByLabel("Anthropic", { exact: true }).fill("new-key");
+  await page.getByRole("button", { name: "Reset to default", exact: true }).click();
+  await page.getByLabel("Anthropic", { exact: true }).fill("CUSTOM_ANTHROPIC_KEY");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL("/admin/settings");
   expect(writes).toEqual([
@@ -199,7 +231,10 @@ test("automodel enablement, API key edits and removals save together", async ({
       method: "POST",
       body: {
         enableAutomodel: true,
-        llmApiKeys: { TYPESAFE_API_KEY: null, ANTHROPIC_API_KEY: "new-key" },
+        llmApiKeys: {
+          ENV_TYPESAFE_API_KEY: null,
+          ENV_ANTHROPIC_API_KEY: "CUSTOM_ANTHROPIC_KEY",
+        },
       },
     },
   ]);

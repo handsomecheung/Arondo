@@ -10,12 +10,24 @@ export type LlmApiKeyName =
   | "GOOGLE_GENERATIVE_AI_API_KEY"
   | "GOOGLE_TTS_API_KEY";
 
+export type LlmApiKeySettingKey = `ENV_${LlmApiKeyName}`;
+
+export const LLM_API_KEY_DEFAULTS: Record<LlmApiKeySettingKey, LlmApiKeyName> = {
+  ENV_TYPESAFE_API_KEY: "TYPESAFE_API_KEY",
+  ENV_ANTHROPIC_API_KEY: "ANTHROPIC_API_KEY",
+  ENV_OPENAI_API_KEY: "OPENAI_API_KEY",
+  ENV_GOOGLE_GENERATIVE_AI_API_KEY: "GOOGLE_GENERATIVE_AI_API_KEY",
+  ENV_GOOGLE_TTS_API_KEY: "GOOGLE_TTS_API_KEY",
+};
+
+export const LLM_API_KEY_SETTING_KEYS = Object.keys(LLM_API_KEY_DEFAULTS) as LlmApiKeySettingKey[];
+
 const CONFIG_FILE = path.join(getConfigDir(), "arondo.json");
 
-export const PROVIDER_PRIORITY: { provider: Exclude<LlmProvider, "typesafe">; keyName: LlmApiKeyName }[] = [
-  { provider: "anthropic", keyName: "ANTHROPIC_API_KEY" },
-  { provider: "openai", keyName: "OPENAI_API_KEY" },
-  { provider: "google", keyName: "GOOGLE_GENERATIVE_AI_API_KEY" },
+export const PROVIDER_PRIORITY: { provider: Exclude<LlmProvider, "typesafe">; keyName: LlmApiKeySettingKey }[] = [
+  { provider: "anthropic", keyName: "ENV_ANTHROPIC_API_KEY" },
+  { provider: "openai", keyName: "ENV_OPENAI_API_KEY" },
+  { provider: "google", keyName: "ENV_GOOGLE_GENERATIVE_AI_API_KEY" },
 ];
 
 export const PROVIDER_MODELS: Record<Exclude<LlmProvider, "typesafe">, string> = {
@@ -37,10 +49,17 @@ export interface JevConfig {
   timeoutMs: number;
 }
 
+export interface LlmApiKeyStatus {
+  configured: boolean;
+  envVarName: string;
+  customEnvVarName?: string;
+  source: "env" | "none";
+}
+
 interface LlmSettingsFile {
   setitngs?: {
     enableAutomodel?: boolean;
-    llmApiKeys?: Partial<Record<LlmApiKeyName, string>>;
+    llmApiKeys?: Partial<Record<LlmApiKeySettingKey, string>>;
   };
 }
 
@@ -56,17 +75,41 @@ export function isAutomodelEnabled(): boolean {
   }
 }
 
-export function getLlmApiKeyEnvStatus(): Record<LlmApiKeyName, boolean> {
-  return {
-    TYPESAFE_API_KEY: !!(process.env.TYPESAFE_API_KEY?.trim() || process.env.JEV_API_KEY?.trim()),
-    ANTHROPIC_API_KEY: !!process.env.ANTHROPIC_API_KEY?.trim(),
-    OPENAI_API_KEY: !!process.env.OPENAI_API_KEY?.trim(),
-    GOOGLE_GENERATIVE_AI_API_KEY: !!process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim(),
-    GOOGLE_TTS_API_KEY: !!process.env.GOOGLE_TTS_API_KEY?.trim(),
-  };
+function resolveDefaultEnvVar(settingKey: LlmApiKeySettingKey): { envVarName: string; value: string | undefined } {
+  const defaultName = LLM_API_KEY_DEFAULTS[settingKey];
+  if (defaultName === "TYPESAFE_API_KEY") {
+    const primary = process.env.TYPESAFE_API_KEY?.trim();
+    if (primary) return { envVarName: "TYPESAFE_API_KEY", value: primary };
+    const legacy = process.env.JEV_API_KEY?.trim();
+    if (legacy) return { envVarName: "JEV_API_KEY", value: legacy };
+    return { envVarName: "TYPESAFE_API_KEY", value: undefined };
+  }
+  return { envVarName: defaultName, value: process.env[defaultName]?.trim() || undefined };
 }
 
-function readStoredApiKeys(): Partial<Record<LlmApiKeyName, string>> {
+export function getLlmApiKeyStatus(
+  stored: Partial<Record<LlmApiKeySettingKey, string>> = readStoredApiKeys(),
+): Record<LlmApiKeySettingKey, LlmApiKeyStatus> {
+  const result = {} as Record<LlmApiKeySettingKey, LlmApiKeyStatus>;
+  for (const key of LLM_API_KEY_SETTING_KEYS) {
+    const rawStored = stored[key]?.trim() || undefined;
+    const defaultName = LLM_API_KEY_DEFAULTS[key];
+    const customEnvVarName = rawStored && rawStored !== defaultName ? rawStored : undefined;
+    const resolved = customEnvVarName
+      ? { envVarName: customEnvVarName, value: process.env[customEnvVarName]?.trim() || undefined }
+      : resolveDefaultEnvVar(key);
+    const configured = !!resolved.value;
+    result[key] = {
+      configured,
+      envVarName: resolved.envVarName,
+      ...(customEnvVarName ? { customEnvVarName } : {}),
+      source: configured ? "env" : "none",
+    };
+  }
+  return result;
+}
+
+function readStoredApiKeys(): Partial<Record<LlmApiKeySettingKey, string>> {
   try {
     const raw = fs.readFileSync(CONFIG_FILE, "utf-8");
     const parsed = JSON.parse(raw) as LlmSettingsFile;
@@ -76,23 +119,21 @@ function readStoredApiKeys(): Partial<Record<LlmApiKeyName, string>> {
   }
 }
 
-function readApiKey(keyName: LlmApiKeyName, stored: Partial<Record<LlmApiKeyName, string>>): string | undefined {
-  if (keyName === "TYPESAFE_API_KEY") {
-    const envVal = process.env.TYPESAFE_API_KEY?.trim() || process.env.JEV_API_KEY?.trim();
-    if (envVal) return envVal;
+function readApiKey(settingKey: LlmApiKeySettingKey, stored: Partial<Record<LlmApiKeySettingKey, string>>): string | undefined {
+  const rawStored = stored[settingKey]?.trim();
+  if (rawStored && rawStored !== LLM_API_KEY_DEFAULTS[settingKey]) {
+    return process.env[rawStored]?.trim() || undefined;
   }
-  const envValue = process.env[keyName]?.trim();
-  if (envValue) return envValue;
-  return stored[keyName]?.trim();
+  return resolveDefaultEnvVar(settingKey).value;
 }
 
 export function getGoogleTtsApiKey(): string | undefined {
-  return readApiKey("GOOGLE_TTS_API_KEY", readStoredApiKeys());
+  return readApiKey("ENV_GOOGLE_TTS_API_KEY", readStoredApiKeys());
 }
 
 export function getJevConfig(timeoutMs = 3000): JevConfig | null {
   const stored = readStoredApiKeys();
-  const apiKey = readApiKey("TYPESAFE_API_KEY", stored);
+  const apiKey = readApiKey("ENV_TYPESAFE_API_KEY", stored);
   if (apiKey) {
     return {
       apiKey,

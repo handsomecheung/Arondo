@@ -80,7 +80,7 @@ Installation history and logs are stored on the **server** in `${ARONDO_CONFIG_D
 
 ### Accidental Send Check
 
-When Jev is configured with a TypeSafe AI API key in **Admin Settings** or `TYPESAFE_API_KEY`, immediate messages in the web session chat are checked for accidentally unfinished text before starting the agent. A high-confidence detection offers **Keep editing** or **Send anyway**, preserving your input and attachments while you decide.
+When Jev is configured via `TYPESAFE_API_KEY` (or a custom environment variable mapped in **Admin Settings**), immediate messages in the web session chat are checked for accidentally unfinished text before starting the agent. A high-confidence detection offers **Keep editing** or **Send anyway**, preserving your input and attachments while you decide.
 
 The check uses up to 600 characters of your message (the first 100 and last 500 for longer messages), plus up to 300 characters from recent conversation. The full message still goes to the agent. Jev checks time out after 1.5 seconds; unavailable or failed checks allow sending normally. CLI requests, automation, slash commands, scripts, and explicit draft or queued submissions skip the check.
 
@@ -225,7 +225,7 @@ npx skills add . --skill arondo-cli -g
 
 ## Configuration
 
-Runtime data is stored in `ARONDO_CONFIG_DIR` (defaults to `~/.arondo/`). Most settings—including agent model defaults, LLM API keys, global agent rules, Web Push VAPID contact, and access tokens—are managed directly in the UI under **Admin Settings** (`/admin/settings`).
+Runtime data is stored in `ARONDO_CONFIG_DIR` (defaults to `~/.arondo/`). Most settings—including agent model defaults, LLM API key environment variable mappings, global agent rules, Web Push VAPID contact, and access tokens—are managed directly in the UI under **Admin Settings** (`/admin/settings`). Raw LLM API keys themselves are supplied via server environment variables and are not stored in `arondo.json`.
 
 Common environment variables:
 

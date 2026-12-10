@@ -9,12 +9,17 @@ export interface AdminSettingsData {
   agentModels?: AgentModelsConfig;
   webPushContactEmail?: string;
   llmApiKeys?: Record<
-    | "TYPESAFE_API_KEY"
-    | "ANTHROPIC_API_KEY"
-    | "OPENAI_API_KEY"
-    | "GOOGLE_GENERATIVE_AI_API_KEY"
-    | "GOOGLE_TTS_API_KEY",
-    { configured: boolean; source: "env" | "settings" | "none"; env: boolean }
+    | "ENV_TYPESAFE_API_KEY"
+    | "ENV_ANTHROPIC_API_KEY"
+    | "ENV_OPENAI_API_KEY"
+    | "ENV_GOOGLE_GENERATIVE_AI_API_KEY"
+    | "ENV_GOOGLE_TTS_API_KEY",
+    {
+      configured: boolean;
+      envVarName: string;
+      customEnvVarName?: string;
+      source: "env" | "none";
+    }
   >;
 }
 

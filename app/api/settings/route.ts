@@ -3,18 +3,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { getArondoToken, getRoleByToken, isValidToken } from "@/lib/auth";
 import { updateAppSettings, getAppSettings, getSessionArchiveDays, getAutomationSessionRetentionHours, getShowHiddenFiles, getEnableAutomodel, getAgentModelsConfig, type AgentModelsConfig } from "@/lib/store";
 import { isAutoAgentExcludable, DEFAULT_AGENT_MODELS } from "@/lib/agentModels";
-import { getLlmApiKeyEnvStatus, type LlmApiKeyName } from "@/lib/llm/config";
+import {
+  getLlmApiKeyStatus,
+  LLM_API_KEY_DEFAULTS,
+  LLM_API_KEY_SETTING_KEYS,
+  type LlmApiKeySettingKey,
+} from "@/lib/llm/config";
 import { getWebPushContactEmail, updateWebPushContactEmail } from "@/lib/web-push-server";
 import { DEFAULT_RUNNER_DOWNLOAD_URL, getRunnerDownloadUrlError } from "@/lib/runner-update-settings";
 import { SERVER_VERSION } from "@/lib/version";
-
-const LLM_API_KEY_NAMES: LlmApiKeyName[] = [
-  "TYPESAFE_API_KEY",
-  "ANTHROPIC_API_KEY",
-  "OPENAI_API_KEY",
-  "GOOGLE_GENERATIVE_AI_API_KEY",
-  "GOOGLE_TTS_API_KEY",
-];
 
 export async function GET(request: NextRequest) {
   const token = getArondoToken(request);
@@ -30,18 +27,7 @@ export async function GET(request: NextRequest) {
   const agentModels = await getAgentModelsConfig();
   const webPushContactEmail = await getWebPushContactEmail();
   const appSettings = await getAppSettings();
-  const envStatus = getLlmApiKeyEnvStatus();
-  const llmApiKeys = Object.fromEntries(
-    LLM_API_KEY_NAMES.map((name) => {
-      const saved = !!appSettings.llmApiKeys?.[name]?.trim();
-      const env = envStatus[name];
-      return [name, {
-        configured: env || saved,
-        source: env ? "env" : saved ? "settings" : "none",
-        env,
-      }];
-    }),
-  );
+  const llmApiKeys = getLlmApiKeyStatus(appSettings.llmApiKeys ?? {});
 
   return NextResponse.json({
     sessionArchiveDays,
@@ -157,7 +143,7 @@ export async function POST(request: NextRequest) {
     showHiddenFiles?: boolean;
     showAutomationSessions?: boolean;
     enableAutomodel?: boolean;
-    llmApiKeys?: Partial<Record<LlmApiKeyName, string | undefined>>;
+    llmApiKeys?: Partial<Record<LlmApiKeySettingKey, string | undefined>>;
     agentModels?: AgentModelsConfig;
   } = {};
   if (runnerDownloadUrl !== undefined) patch.runnerDownloadUrl = runnerDownloadUrl.trim();
@@ -168,17 +154,17 @@ export async function POST(request: NextRequest) {
   if (enableAutomodel !== undefined) patch.enableAutomodel = enableAutomodel;
   if (llmApiKeys !== undefined) {
     const current = await getAppSettings();
-    const envStatus = getLlmApiKeyEnvStatus();
     const next = { ...(current.llmApiKeys ?? {}) };
-    for (const name of LLM_API_KEY_NAMES) {
-      if (envStatus[name] || !(name in llmApiKeys)) continue;
-      const value = llmApiKeys[name];
+    for (const key of LLM_API_KEY_SETTING_KEYS) {
+      if (!(key in llmApiKeys)) continue;
+      const value = llmApiKeys[key];
+      const defaultEnvVar = LLM_API_KEY_DEFAULTS[key];
       if (value === null || value === "") {
-        next[name] = undefined;
+        next[key] = defaultEnvVar;
       } else if (typeof value === "string") {
-        next[name] = value.trim() || undefined;
+        next[key] = value.trim() || defaultEnvVar;
       } else if (value !== undefined) {
-        return NextResponse.json({ error: `${name} must be a string or null` }, { status: 400 });
+        return NextResponse.json({ error: `${key} must be a string or null` }, { status: 400 });
       }
     }
     patch.llmApiKeys = next;
@@ -252,18 +238,7 @@ export async function POST(request: NextRequest) {
   }
 
   const updated = await updateAppSettings(patch);
-  const envStatus = getLlmApiKeyEnvStatus();
-  const status = Object.fromEntries(
-    LLM_API_KEY_NAMES.map((name) => {
-      const saved = !!updated.llmApiKeys?.[name]?.trim();
-      const env = envStatus[name];
-      return [name, {
-        configured: env || saved,
-        source: env ? "env" : saved ? "settings" : "none",
-        env,
-      }];
-    }),
-  );
+  const status = getLlmApiKeyStatus(updated.llmApiKeys ?? {});
   return NextResponse.json({
     ...updated,
     runnerDownloadUrl: updated.runnerDownloadUrl ?? DEFAULT_RUNNER_DOWNLOAD_URL,

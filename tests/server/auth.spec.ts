@@ -170,52 +170,53 @@ test.describe('Authentication API tests', () => {
     });
   });
 
-  test('automodel API keys are saved but not returned by settings API', async ({ request }) => {
+  test('automodel API key env var names are stored in settings and resolved against server env', async ({ request }) => {
     const settingsRes = await request.post('/api/settings', {
       headers: { 'x-arondo-token': 'test-token-123456' },
       data: {
         llmApiKeys: {
-          ANTHROPIC_API_KEY: 'anthropic-test-key',
-          OPENAI_API_KEY: 'openai-test-key',
-          GOOGLE_GENERATIVE_AI_API_KEY: 'google-test-key',
+          ENV_ANTHROPIC_API_KEY: 'CUSTOM_ANTHROPIC_ENV',
+          ENV_OPENAI_API_KEY: 'CUSTOM_OPENAI_ENV',
+          ENV_GOOGLE_GENERATIVE_AI_API_KEY: 'CUSTOM_GOOGLE_ENV',
         },
       },
     });
     expect(settingsRes.status()).toBe(200);
     const settingsBody = await settingsRes.json();
-    expect(settingsBody.llmApiKeys.ANTHROPIC_API_KEY).toMatchObject({
-      configured: true,
-      source: 'settings',
-      env: false,
+    expect(settingsBody.llmApiKeys.ENV_ANTHROPIC_API_KEY).toMatchObject({
+      configured: false,
+      envVarName: 'CUSTOM_ANTHROPIC_ENV',
+      customEnvVarName: 'CUSTOM_ANTHROPIC_ENV',
+      source: 'none',
     });
-    expect(JSON.stringify(settingsBody)).not.toContain('anthropic-test-key');
 
     const configDir = process.env.ARONDO_CONFIG_DIR || path.join(os.tmpdir(), 'arondo-test-config');
     const raw = await fs.readFile(path.join(configDir, 'arondo.json'), 'utf-8');
     const parsed = JSON.parse(raw);
     expect(parsed.setitngs.llmApiKeys).toMatchObject({
-      ANTHROPIC_API_KEY: 'anthropic-test-key',
-      OPENAI_API_KEY: 'openai-test-key',
-      GOOGLE_GENERATIVE_AI_API_KEY: 'google-test-key',
+      ENV_ANTHROPIC_API_KEY: 'CUSTOM_ANTHROPIC_ENV',
+      ENV_OPENAI_API_KEY: 'CUSTOM_OPENAI_ENV',
+      ENV_GOOGLE_GENERATIVE_AI_API_KEY: 'CUSTOM_GOOGLE_ENV',
     });
 
     const clearRes = await request.post('/api/settings', {
       headers: { 'x-arondo-token': 'test-token-123456' },
       data: {
         llmApiKeys: {
-          ANTHROPIC_API_KEY: null,
-          OPENAI_API_KEY: null,
-          GOOGLE_GENERATIVE_AI_API_KEY: null,
+          ENV_ANTHROPIC_API_KEY: null,
+          ENV_OPENAI_API_KEY: null,
+          ENV_GOOGLE_GENERATIVE_AI_API_KEY: null,
         },
       },
     });
     expect(clearRes.status()).toBe(200);
     const clearBody = await clearRes.json();
-    expect(clearBody.llmApiKeys.ANTHROPIC_API_KEY).toMatchObject({
+    expect(clearBody.llmApiKeys.ENV_ANTHROPIC_API_KEY).toMatchObject({
       configured: false,
+      envVarName: 'ANTHROPIC_API_KEY',
       source: 'none',
-      env: false,
     });
+    expect(clearBody.llmApiKeys.ENV_ANTHROPIC_API_KEY.customEnvVarName).toBeUndefined();
   });
 
   test('enableAutomodel defaults to false and can be toggled via settings API', async ({ request }) => {
@@ -262,7 +263,7 @@ test.describe('Authentication API tests', () => {
       data: {
         enableAutomodel: false,
         llmApiKeys: {
-          ANTHROPIC_API_KEY: 'test-anthropic-key',
+          ENV_ANTHROPIC_API_KEY: 'CUSTOM_ANTHROPIC_ENV',
         },
       },
     });
@@ -277,7 +278,7 @@ test.describe('Authentication API tests', () => {
       headers: { 'x-arondo-token': 'test-token-123456' },
       data: {
         llmApiKeys: {
-          ANTHROPIC_API_KEY: '',
+          ENV_ANTHROPIC_API_KEY: '',
         },
       },
     });

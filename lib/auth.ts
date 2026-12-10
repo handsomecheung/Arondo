@@ -140,16 +140,12 @@ export interface PublicRunnerTokenInfo {
 }
 
 import { type AgentModelsConfig, getDefaultAgentModels } from "./store";
+import { LLM_API_KEY_DEFAULTS, LLM_API_KEY_SETTING_KEYS, type LlmApiKeySettingKey } from "./llm/config";
 
 export interface ArondoSettings {
   sessionArchiveDays?: number;
   showHiddenFiles?: boolean;
-  llmApiKeys?: {
-    ANTHROPIC_API_KEY?: string;
-    OPENAI_API_KEY?: string;
-    GOOGLE_GENERATIVE_AI_API_KEY?: string;
-    GOOGLE_TTS_API_KEY?: string;
-  };
+  llmApiKeys?: Partial<Record<LlmApiKeySettingKey, string>>;
   agentModels?: AgentModelsConfig;
 }
 
@@ -272,6 +268,14 @@ export async function initializeAuth(): Promise<void> {
 
       if (!config.setitngs) {
         config.setitngs = {};
+      }
+      if (!config.setitngs.llmApiKeys) {
+        config.setitngs.llmApiKeys = {};
+      }
+      for (const key of LLM_API_KEY_SETTING_KEYS) {
+        if (!config.setitngs.llmApiKeys[key]?.trim()) {
+          config.setitngs.llmApiKeys[key] = LLM_API_KEY_DEFAULTS[key];
+        }
       }
       const defaults = getDefaultAgentModels();
       if (!config.setitngs.agentModels) {

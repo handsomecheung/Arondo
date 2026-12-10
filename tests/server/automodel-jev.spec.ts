@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { routeModel } from '../../lib/llm/automodel';
-import { getJevConfig } from '../../lib/llm/config';
+import { getJevConfig, getAnyLlmConfig, getLlmApiKeyStatus } from '../../lib/llm/config';
 import { getInnerAutomodelMethod } from '../../lib/config';
 
 test.describe('Jev System One Automodel Tests', () => {
@@ -277,5 +277,46 @@ test.describe('Jev System One Automodel Tests', () => {
 
     expect(decision).toBeNull();
     expect(logOutput).toContain('skipped: fewer than two supported effort options');
+  });
+
+  test('resolves API key from custom env var name configured in arondo.json', () => {
+    const configDir = process.env.ARONDO_CONFIG_DIR || path.join(os.homedir(), '.arondo');
+    const configFile = path.join(configDir, 'arondo.json');
+    const originalConfig = fs.existsSync(configFile) ? fs.readFileSync(configFile, 'utf-8') : null;
+    const prevCustom = process.env.CUSTOM_TEST_ANTHROPIC_KEY;
+
+    try {
+      delete process.env.ANTHROPIC_API_KEY;
+      delete process.env.OPENAI_API_KEY;
+      delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+      process.env.CUSTOM_TEST_ANTHROPIC_KEY = 'resolved-from-custom-env';
+
+      const parsed = originalConfig ? JSON.parse(originalConfig) : {};
+      parsed.setitngs = {
+        ...(parsed.setitngs || {}),
+        llmApiKeys: {
+          ENV_ANTHROPIC_API_KEY: 'CUSTOM_TEST_ANTHROPIC_KEY',
+        },
+      };
+      fs.writeFileSync(configFile, JSON.stringify(parsed, null, 2));
+
+      expect(getAnyLlmConfig()).toMatchObject({
+        provider: 'anthropic',
+        apiKey: 'resolved-from-custom-env',
+      });
+      expect(getLlmApiKeyStatus().ENV_ANTHROPIC_API_KEY).toMatchObject({
+        configured: true,
+        envVarName: 'CUSTOM_TEST_ANTHROPIC_KEY',
+        customEnvVarName: 'CUSTOM_TEST_ANTHROPIC_KEY',
+        source: 'env',
+      });
+    } finally {
+      if (prevCustom !== undefined) process.env.CUSTOM_TEST_ANTHROPIC_KEY = prevCustom;
+      else delete process.env.CUSTOM_TEST_ANTHROPIC_KEY;
+
+      if (originalConfig !== null) {
+        fs.writeFileSync(configFile, originalConfig);
+      }
+    }
   });
 });
