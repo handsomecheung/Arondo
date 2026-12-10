@@ -71,7 +71,7 @@ export default function AppSidebar({
   const [sessionMenuPos, setSessionMenuPos] = useState<{ top: number; left: number } | null>(null);
   const sessionMenuTriggerRef = useRef<HTMLDivElement>(null);
   const sessionMenuPortalRef = useRef<HTMLDivElement>(null);
-  const { runnerFilter: selectedRunnerFilter, setRunnerFilter: setSelectedRunnerFilter, projectFilter: selectedProjectFilter, setProjectFilter: setSelectedProjectFilter } = useSidebarFilters(projects, runners);
+  const { runnerFilter: selectedRunnerFilter, setRunnerFilter: setSelectedRunnerFilter, projectFilter: selectedProjectFilter, setProjectFilter: setSelectedProjectFilter } = useSidebarFilters(projects, runners, archivedView);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<{ query: string; sessionIds: Set<string> } | null>(null);
@@ -319,11 +319,7 @@ export default function AppSidebar({
           {archivedView && (
             <button
               className="sidebar-settings-link"
-              onClick={() => {
-                setSelectedProjectFilter(null);
-                setSelectedRunnerFilter(null);
-                onCloseArchivedSessions();
-              }}
+              onClick={onCloseArchivedSessions}
               id="close-archived-sessions-btn"
               style={{ width: "100%", color: "var(--text-muted)" }}
             >

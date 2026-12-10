@@ -71,6 +71,31 @@ const sessions = [
   },
 ];
 
+const archivedSessions = [
+  {
+    id: "archived-session-1",
+    name: "Archived session on runner one",
+    status: "idle",
+    agentType: "codex",
+    repoPath: projects[0].repoPath,
+    projectId: PROJECT_1_ID,
+    runnerId: RUNNER_1_ID,
+    createdAt: now,
+    updatedAt: now,
+  },
+  {
+    id: "archived-session-2",
+    name: "Archived session on runner two",
+    status: "idle",
+    agentType: "codex",
+    repoPath: projects[1].repoPath,
+    projectId: PROJECT_2_ID,
+    runnerId: RUNNER_2_ID,
+    createdAt: now,
+    updatedAt: now,
+  },
+];
+
 async function mockApiRoutes(page: Page) {
   await page.addInitScript(() =>
     localStorage.setItem("arondo_token", "test-token-123456"),
@@ -98,17 +123,19 @@ async function mockApiRoutes(page: Page) {
     if (pathname === "/api/sessions/search") {
       return route.fulfill({ json: { sessionIds: [] } });
     }
+    if (pathname === "/api/sessions/archived") {
+      return route.fulfill({ json: archivedSessions });
+    }
+    if (pathname === "/api/sessions/archived/exists") {
+      return route.fulfill({ json: { exists: true } });
+    }
     if (
       pathname === "/api/tasks" ||
       pathname === "/api/messages" ||
       pathname === "/api/agent-commands" ||
-      pathname === "/api/agents/info" ||
-      pathname === "/api/sessions/archived" ||
-      pathname === "/api/sessions/archived/exists"
+      pathname === "/api/agents/info"
     ) {
-      return route.fulfill({
-        json: pathname === "/api/sessions/archived/exists" ? { exists: false } : [],
-      });
+      return route.fulfill({ json: [] });
     }
     return route.fulfill({ json: {} });
   });
@@ -154,4 +181,83 @@ test("sidebar runner and project filters survive a round trip through Admin Sett
   await expect(projectSelect).toHaveValue(PROJECT_1_ID);
   await expect(page.locator('[id^="session-item-"]')).toHaveCount(1);
   await expect(page.locator("#session-item-sidebar-filter-session-1")).toBeVisible();
+});
+
+async function openSidebar(page: Page) {
+  await page.locator("#menu-btn").click();
+  await expect(page.locator("#sidebar-runner-filter")).toBeVisible();
+}
+
+async function openArchivedSessions(page: Page) {
+  await page.locator("#sidebar-more-menu-btn").click();
+  await page.locator("#menu-archived-sessions").click();
+  await expect(page.locator("#close-archived-sessions-btn")).toBeVisible();
+}
+
+test("active filters survive opening and closing archived sessions", async ({
+  page,
+}) => {
+  await mockApiRoutes(page);
+  await page.goto("/");
+  await openSidebar(page);
+
+  const runnerSelect = page.locator("#sidebar-runner-filter");
+  const projectSelect = page.locator("#sidebar-project-filter");
+
+  await expect(runnerSelect.locator("option")).toHaveCount(3);
+  await runnerSelect.selectOption(RUNNER_1_ID);
+  await expect(projectSelect.locator("option")).toHaveCount(2);
+  await projectSelect.selectOption(PROJECT_1_ID);
+  await expect(page.locator('[id^="session-item-"]')).toHaveCount(1);
+
+  await openArchivedSessions(page);
+  await page.locator("#close-archived-sessions-btn").click();
+  await expect(page.locator("#close-archived-sessions-btn")).toHaveCount(0);
+
+  await expect(runnerSelect).toHaveValue(RUNNER_1_ID);
+  await expect(projectSelect).toHaveValue(PROJECT_1_ID);
+  await expect(page.locator("#session-item-sidebar-filter-session-1")).toBeVisible();
+});
+
+test("archived filters are independent from active filters", async ({ page }) => {
+  await mockApiRoutes(page);
+  await page.goto("/");
+  await openSidebar(page);
+
+  const runnerSelect = page.locator("#sidebar-runner-filter");
+  const projectSelect = page.locator("#sidebar-project-filter");
+
+  await expect(runnerSelect.locator("option")).toHaveCount(3);
+  await runnerSelect.selectOption(RUNNER_1_ID);
+  await expect(projectSelect.locator("option")).toHaveCount(2);
+  await projectSelect.selectOption(PROJECT_1_ID);
+  await expect(page.locator('[id^="session-item-"]')).toHaveCount(1);
+
+  await openArchivedSessions(page);
+
+  // Entering the archived view must not inherit the active filter.
+  await expect(runnerSelect).toHaveValue("");
+  await expect(projectSelect).toHaveValue("");
+  await expect(page.locator('[id^="archived-session-item-"]')).toHaveCount(2);
+
+  await runnerSelect.selectOption(RUNNER_2_ID);
+  await projectSelect.selectOption(PROJECT_2_ID);
+  await expect(page.locator('[id^="archived-session-item-"]')).toHaveCount(1);
+  await expect(page.locator("#archived-session-item-archived-session-2")).toBeVisible();
+
+  await page.locator("#close-archived-sessions-btn").click();
+  await expect(page.locator("#close-archived-sessions-btn")).toHaveCount(0);
+
+  // Closing the archived view restores the untouched active filter.
+  await expect(runnerSelect).toHaveValue(RUNNER_1_ID);
+  await expect(projectSelect).toHaveValue(PROJECT_1_ID);
+  await expect(page.locator("#session-item-sidebar-filter-session-1")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`runner=${RUNNER_1_ID}`));
+
+  // Reopening the archived view keeps its own filter.
+  await openArchivedSessions(page);
+  await expect(runnerSelect).toHaveValue(RUNNER_2_ID);
+  await expect(projectSelect).toHaveValue(PROJECT_2_ID);
+  await expect(page.locator('[id^="archived-session-item-"]')).toHaveCount(1);
+  await expect(page.locator("#archived-session-item-archived-session-2")).toBeVisible();
 });
