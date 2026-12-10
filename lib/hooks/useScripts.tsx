@@ -26,8 +26,16 @@ export function useScripts({
   const [isRunningScript, setIsRunningScript] = useState(false);
 
   const loadScriptHistory = useCallback((projectId: string) => {
-    fetch(`/api/projects/${projectId}/script-history`)
-      .then((r) => r.json())
+    const fetchHistory = async (validate: boolean) => {
+      const query = validate ? "?validate=1&limit=8" : "";
+      const res = await fetch(`/api/projects/${projectId}/script-history${query}`);
+      if (!res.ok) throw new Error(`Failed to load script history (${res.status})`);
+      return res.json();
+    };
+
+    fetchHistory(true)
+      // Older servers/runners may not support validation; keep the plain list.
+      .catch(() => fetchHistory(false))
       .then((data: Record<string, number>) => setScriptHistory(data && typeof data === "object" ? data : {}))
       .catch(() => setScriptHistory({}));
   }, []);

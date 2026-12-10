@@ -82,6 +82,11 @@ export interface RunnerAgentQuotaRef {
   Plan: string;
 }
 
+export interface ScriptValidationItem {
+  kind: "path" | "command" | "dir";
+  value: string;
+}
+
 interface RunnerConnection {
   id: string;
   ws: WebSocket;
@@ -933,6 +938,34 @@ class RunnerManager {
     }
 
     return results;
+  }
+
+  /**
+   * Ask a runner to validate script history entries. `path` items must be
+   * executable files, `dir` items must be directories, and `command` items
+   * must resolve through the runner's shell (including aliases and builtins).
+   */
+  async validateScriptItems(
+    runnerId: string,
+    workDir: string,
+    items: ScriptValidationItem[],
+  ): Promise<boolean[]> {
+    if (items.length === 0) return [];
+    const connectedId = this.resolveRunnerId(runnerId);
+    if (!connectedId) {
+      throw new Error(`Runner ${runnerId} not found or disconnected`);
+    }
+
+    const res = await this.sendRequest(
+      connectedId,
+      "exec.validate",
+      { workDir, items },
+      8_000,
+    );
+    if (!res?.ok || !Array.isArray(res.results) || res.results.length !== items.length) {
+      throw new Error("Runner returned an invalid script validation response");
+    }
+    return res.results.map((value: unknown) => value === true);
   }
 
   // ─── Task management ─────────────────────────────────────────────────

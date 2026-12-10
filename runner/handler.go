@@ -58,6 +58,8 @@ func (h *Handler) handleRequest(msg *Message) {
 		h.handleExecAgent(msg)
 	case "exec.script":
 		h.handleExecScript(msg)
+	case "exec.validate":
+		h.handleExecValidate(msg)
 	case "shell.spawn":
 		h.handleShellSpawn(msg)
 	case "exec.cancel":

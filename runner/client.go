@@ -157,7 +157,7 @@ func (c *Client) sendRegister() error {
 			"skills.install",
 			"skills.list",
 			"skills.uninstall",
-			"exec.agent", "exec.script", "exec.cancel",
+			"exec.agent", "exec.script", "exec.validate", "exec.cancel",
 			"exec.inputWait",
 			"pty.input", "pty.resize",
 			"fs.list",

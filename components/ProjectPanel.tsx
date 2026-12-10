@@ -62,7 +62,7 @@ export default function ProjectPanel({
 
   const topHistoryCommands = useMemo(() => Object.entries(scriptHistory)
     .sort(([, countA], [, countB]) => countB - countA)
-    .slice(0, 5)
+    .slice(0, 8)
     .map(([command]) => command), [scriptHistory]);
 
   const { pathStart, pathEnd } = useMemo(() => {

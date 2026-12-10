@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getScriptHistory, getProject } from "@/lib/store";
 import { getArondoToken, verifyProjectPermission } from "@/lib/auth";
+import { getRunnableScriptHistory } from "@/lib/script-history-validation";
+
+const DEFAULT_LIMIT = 8;
+const MAX_LIMIT = 50;
 
 export async function GET(
   req: NextRequest,
@@ -19,7 +23,17 @@ export async function GET(
   }
 
   const history = await getScriptHistory(id);
-  return NextResponse.json(history);
+  if (req.nextUrl.searchParams.get("validate") !== "1") {
+    return NextResponse.json(history);
+  }
+
+  const requestedLimit = Number(req.nextUrl.searchParams.get("limit"));
+  const limit = Number.isFinite(requestedLimit) && requestedLimit > 0
+    ? Math.min(Math.floor(requestedLimit), MAX_LIMIT)
+    : DEFAULT_LIMIT;
+
+  const runnable = await getRunnableScriptHistory(project, history, limit);
+  return NextResponse.json(runnable);
 }
 
 export const dynamic = "force-dynamic";

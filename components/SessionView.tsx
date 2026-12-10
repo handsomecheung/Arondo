@@ -271,7 +271,7 @@ export default function SessionView({
   const topHistoryCommands = useMemo(() => {
     return Object.entries(scriptHistory)
       .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
+      .slice(0, 8)
       .map(([command]) => command);
   }, [scriptHistory]);
 
