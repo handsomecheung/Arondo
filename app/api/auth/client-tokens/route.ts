@@ -1,5 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getArondoToken, getRoleByToken, readTokensConfig, updateTokensConfig, generateToken, generateUniqueColor } from "@/lib/auth";
+import {
+  getArondoToken,
+  getRoleByToken,
+  readTokensConfig,
+  updateTokensConfig,
+  generateToken,
+  generateUniqueColor,
+  hashToken,
+  getTokenPrefix,
+  findClientByToken,
+  toPublicClientToken,
+  type TokenInfo,
+} from "@/lib/auth";
 import crypto from "crypto";
 
 function generateUUID(): string {
@@ -7,6 +19,21 @@ function generateUUID(): string {
     return crypto.randomUUID();
   }
   return crypto.randomBytes(16).toString("hex");
+}
+
+function findClientTokenIndex(
+  clients: TokenInfo[],
+  { uuid, role, token }: { uuid?: string | null; role?: string | null; token?: string | null },
+): number {
+  if (uuid) {
+    return clients.findIndex((t) => t.uuid === uuid && (!role || t.type === role));
+  }
+  if (token && role) {
+    const matched = findClientByToken(clients, token);
+    if (!matched || matched.type !== role) return -1;
+    return clients.indexOf(matched);
+  }
+  return -1;
 }
 
 export async function GET(request: NextRequest) {
@@ -31,7 +58,7 @@ export async function GET(request: NextRequest) {
       });
       config = await readTokensConfig();
     }
-    return NextResponse.json(config.clients);
+    return NextResponse.json(config.clients.map(toPublicClientToken));
   } catch {
     return NextResponse.json({ error: "Failed to load tokens" }, { status: 500 });
   }
@@ -51,14 +78,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Name is required" }, { status: 400 });
     }
 
-    // Generate a secure user token
+    // Generate a secure user token; only its hash and prefix are persisted
     const generatedUserToken = generateToken();
+    const tokenPrefix = getTokenPrefix(generatedUserToken);
     const generatedUuid = generateUUID();
     await updateTokensConfig((config) => {
       const existingColors = config.clients.map((t) => t.color).filter((c): c is string => !!c);
       const generatedColor = generateUniqueColor(existingColors);
       config.clients.push({
-        token: generatedUserToken,
+        tokenHash: hashToken(generatedUserToken),
+        tokenPrefix,
         uuid: generatedUuid,
         name: name.trim(),
         type: "user",
@@ -69,6 +98,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       token: generatedUserToken,
+      tokenPrefix,
       uuid: generatedUuid,
     });
   } catch {
@@ -85,13 +115,17 @@ export async function PUT(request: NextRequest) {
   }
 
   try {
-    const { role: targetRole, token: targetToken, name } = await request.json();
-    if (!targetRole || !targetToken || !name || !name.trim()) {
-      return NextResponse.json({ error: "role, token and name are required" }, { status: 400 });
+    const { uuid, role: targetRole, token: targetToken, name } = await request.json();
+    if (!name || !name.trim() || (!uuid && (!targetRole || !targetToken))) {
+      return NextResponse.json({ error: "uuid (or role and token) and name are required" }, { status: 400 });
     }
 
     const found = await updateTokensConfig((config) => {
-      const tokenIndex = config.clients.findIndex(t => t.token === targetToken && t.type === targetRole);
+      const tokenIndex = findClientTokenIndex(config.clients, {
+        uuid,
+        role: targetRole,
+        token: targetToken,
+      });
       if (tokenIndex === -1) return false;
       config.clients[tokenIndex].name = name.trim();
       return true;
@@ -117,15 +151,20 @@ export async function DELETE(request: NextRequest) {
 
   try {
     const { searchParams } = new URL(request.url);
+    const uuid = searchParams.get("uuid");
     const targetRole = searchParams.get("role");
     const targetToken = searchParams.get("token");
 
-    if (!targetRole || !targetToken) {
-      return NextResponse.json({ error: "Missing role or token" }, { status: 400 });
+    if (!uuid && (!targetRole || !targetToken)) {
+      return NextResponse.json({ error: "Missing uuid (or role and token)" }, { status: 400 });
     }
 
     const found = await updateTokensConfig((config) => {
-      const tokenIndex = config.clients.findIndex(t => t.token === targetToken && t.type === targetRole);
+      const tokenIndex = findClientTokenIndex(config.clients, {
+        uuid,
+        role: targetRole,
+        token: targetToken,
+      });
       if (tokenIndex === -1) return false;
       config.clients.splice(tokenIndex, 1);
       return true;

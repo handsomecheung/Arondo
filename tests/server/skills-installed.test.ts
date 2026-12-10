@@ -1,6 +1,10 @@
+import crypto from "node:crypto";
 import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
+
+const hashToken = (token: string) =>
+  `sha256:${crypto.createHash("sha256").update(token, "utf8").digest("hex")}`;
 
 const testDir = fsSync.mkdtempSync(path.join(os.tmpdir(), "arondo-test-auth-"));
 process.env.ARONDO_CONFIG_DIR = testDir;
@@ -8,8 +12,8 @@ fsSync.writeFileSync(
   path.join(testDir, "arondo.json"),
   JSON.stringify({
     clients: [
-      { token: "admin-token", type: "admin" },
-      { token: "user-token", type: "user" },
+      { tokenHash: hashToken("admin-token"), tokenPrefix: "adm", type: "admin" },
+      { tokenHash: hashToken("user-token"), tokenPrefix: "use", type: "user" },
     ],
     runners: [],
   }),

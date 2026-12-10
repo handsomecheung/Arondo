@@ -113,7 +113,7 @@ function LoginContent() {
           border: "1px solid rgba(255, 255, 255, 0.04)",
           textAlign: "left"
         }}>
-          💡 You can find the generated token in the server console logs on startup, or configure them in <code>~/.arondo/arondo.json</code>.
+          💡 You can find the auto-generated admin token in the server console logs on first startup, or ask an administrator to issue a new token.
         </p>
 
         <form onSubmit={handleSubmit} style={{ textAlign: "left" }}>

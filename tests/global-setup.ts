@@ -1,7 +1,33 @@
+import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import { execSync } from 'child_process';
 import os from 'os';
+
+function hashToken(token: string): string {
+  return `sha256:${crypto.createHash('sha256').update(token, 'utf8').digest('hex')}`;
+}
+
+function makeClientEntry(token: string, uuid: string, name: string, type: 'admin' | 'user') {
+  return {
+    tokenHash: hashToken(token),
+    tokenPrefix: token.slice(0, 3),
+    uuid,
+    name,
+    type,
+  };
+}
+
+function makeRunnerEntry(id: string, token: string, name: string) {
+  return {
+    id,
+    tokenHash: hashToken(token),
+    tokenPrefix: token.slice(0, 3),
+    name,
+    createdAt: Date.now(),
+    boundRunnerId: null,
+  };
+}
 
 async function globalSetup() {
   const testConfigDir = path.join(os.tmpdir(), 'arondo-test-config');
@@ -12,65 +38,19 @@ async function globalSetup() {
   // Setup test tokens
   const tokens = {
     clients: [
-      {
-        token: 'test-token-123456',
-        uuid: 'test-uuid-1111-2222-3333',
-        name: 'Test Admin User',
-        type: 'admin'
-      },
-      {
-        token: 'test-user-token-7890',
-        uuid: 'test-uuid-4444-5555-6666',
-        name: 'Test Regular User',
-        type: 'user'
-      }
+      makeClientEntry('test-token-123456', 'test-uuid-1111-2222-3333', 'Test Admin User', 'admin'),
+      makeClientEntry('test-user-token-7890', 'test-uuid-4444-5555-6666', 'Test Regular User', 'user'),
     ],
     // Each test spec spawns its own Go runner process, and a runner token
     // locks to the first runner identity that registers with it and lends
     // it this display name — so every spec needs its own dedicated token.
     runners: [
-      {
-        id: 'test-runner-token-id-1',
-        token: 'test-runner-token-xyz',
-        name: 'Test Runner',
-        createdAt: Date.now(),
-        boundRunnerId: null
-      },
-      {
-        id: 'test-runner-token-id-2',
-        token: 'test-runner-token-fs',
-        name: 'Test FS Runner',
-        createdAt: Date.now(),
-        boundRunnerId: null
-      },
-      {
-        id: 'test-runner-token-id-3',
-        token: 'test-runner-token-git',
-        name: 'Test Git Runner',
-        createdAt: Date.now(),
-        boundRunnerId: null
-      },
-      {
-        id: 'test-runner-token-id-4',
-        token: 'test-runner-token-exec',
-        name: 'Test Exec Runner',
-        createdAt: Date.now(),
-        boundRunnerId: null
-      },
-      {
-        id: 'test-runner-token-id-5',
-        token: 'test-runner-token-sessions',
-        name: 'Test Sessions Runner',
-        createdAt: Date.now(),
-        boundRunnerId: null
-      },
-      {
-        id: 'test-runner-token-id-6',
-        token: 'test-runner-token-temp-dir',
-        name: 'Test Temp Dir Runner',
-        createdAt: Date.now(),
-        boundRunnerId: null
-      }
+      makeRunnerEntry('test-runner-token-id-1', 'test-runner-token-xyz', 'Test Runner'),
+      makeRunnerEntry('test-runner-token-id-2', 'test-runner-token-fs', 'Test FS Runner'),
+      makeRunnerEntry('test-runner-token-id-3', 'test-runner-token-git', 'Test Git Runner'),
+      makeRunnerEntry('test-runner-token-id-4', 'test-runner-token-exec', 'Test Exec Runner'),
+      makeRunnerEntry('test-runner-token-id-5', 'test-runner-token-sessions', 'Test Sessions Runner'),
+      makeRunnerEntry('test-runner-token-id-6', 'test-runner-token-temp-dir', 'Test Temp Dir Runner'),
     ]
   };
 

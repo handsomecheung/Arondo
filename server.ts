@@ -21,8 +21,11 @@ const dev = process.env.NODE_ENV !== "production";
 const app = next({ dev, port });
 const handle = app.getRequestHandler();
 
-initializeAuth().then(async () => {
-  await runMigrations();
+// Migrate existing config (including plaintext tokens -> tokenHash) before
+// initializeAuth loads cached tokens or generates a default admin token.
+runMigrations()
+  .then(() => initializeAuth())
+  .then(async () => {
   app.prepare().then(() => {
     const server = createServer((req, res) => {
     notifyQuotaAggregatorAccess();

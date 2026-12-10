@@ -1,5 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getArondoToken, getRoleByToken, readTokensConfig, updateTokensConfig, generateToken } from "@/lib/auth";
+import {
+  getArondoToken,
+  getRoleByToken,
+  readTokensConfig,
+  updateTokensConfig,
+  generateToken,
+  hashToken,
+  getTokenPrefix,
+  toPublicRunnerToken,
+} from "@/lib/auth";
 import { runnerManager } from "@/lib/runner-manager";
 import crypto from "crypto";
 
@@ -24,7 +33,7 @@ export async function GET(request: NextRequest) {
     const enriched = config.runners.map((r) => {
       const runner = r.boundRunnerId ? knownRunners.find((k) => k.id === r.boundRunnerId) : undefined;
       return {
-        ...r,
+        ...toPublicRunnerToken(r),
         runnerName: runner?.name,
         connected: runner?.connected || false,
       };
@@ -50,11 +59,13 @@ export async function POST(request: NextRequest) {
     }
 
     const generatedRunnerToken = generateToken();
+    const tokenPrefix = getTokenPrefix(generatedRunnerToken);
     const id = generateUUID();
     await updateTokensConfig((config) => {
       config.runners.push({
         id,
-        token: generatedRunnerToken,
+        tokenHash: hashToken(generatedRunnerToken),
+        tokenPrefix,
         name: name.trim(),
         createdAt: Date.now(),
         boundRunnerId: null,
@@ -64,6 +75,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       token: generatedRunnerToken,
+      tokenPrefix,
       id,
     });
   } catch {

@@ -12,11 +12,21 @@ const CONFIG_DIR = getConfigDir();
 const TOKENS_FILE = path.join(CONFIG_DIR, "arondo.json");
 
 export interface TokenInfo {
-  token: string;
+  tokenHash: string;
+  tokenPrefix?: string;
   uuid: string;
   name: string;
   type: "admin" | "user";
   color?: string;
+  runnerLastUsedAt?: Record<string, number>;
+}
+
+export interface PublicClientTokenInfo {
+  uuid: string;
+  name: string;
+  type: "admin" | "user";
+  color?: string;
+  tokenPrefix?: string;
   runnerLastUsedAt?: Record<string, number>;
 }
 
@@ -108,7 +118,8 @@ export function generateUniqueColor(existingColors: string[]): string {
 
 export interface RunnerTokenInfo {
   id: string;
-  token: string;
+  tokenHash: string;
+  tokenPrefix?: string;
   name: string;
   createdAt: number;
   lastUsedAt?: number;
@@ -117,6 +128,15 @@ export interface RunnerTokenInfo {
   // replayed to impersonate a different, already-registered runner. This
   // token's `name` is also the runner's display name across the system.
   boundRunnerId?: string | null;
+}
+
+export interface PublicRunnerTokenInfo {
+  id: string;
+  name: string;
+  createdAt: number;
+  lastUsedAt?: number;
+  boundRunnerId?: string | null;
+  tokenPrefix?: string;
 }
 
 import { type AgentModelsConfig, getDefaultAgentModels } from "./store";
@@ -150,6 +170,29 @@ function generateUUID(): string {
 
 export function generateToken(): string {
   return crypto.randomBytes(16).toString("hex");
+}
+
+export function hashToken(token: string): string {
+  const digest = crypto.createHash("sha256").update(token, "utf8").digest("hex");
+  return `sha256:${digest}`;
+}
+
+export function getTokenPrefix(token: string): string {
+  return token.slice(0, 3);
+}
+
+export function toPublicClientToken(record: TokenInfo): PublicClientTokenInfo {
+  const rest = { ...record } as Partial<TokenInfo> & { token?: string };
+  delete rest.tokenHash;
+  delete rest.token;
+  return rest as PublicClientTokenInfo;
+}
+
+export function toPublicRunnerToken(record: RunnerTokenInfo): PublicRunnerTokenInfo {
+  const rest = { ...record } as Partial<RunnerTokenInfo> & { token?: string };
+  delete rest.tokenHash;
+  delete rest.token;
+  return rest as PublicRunnerTokenInfo;
 }
 
 // Constant-time string comparison so token checks don't leak timing
@@ -212,7 +255,8 @@ export async function initializeAuth(): Promise<void> {
       if (!hasAdmin) {
         const generatedAdminToken = generateToken();
         config.clients.push({
-          token: generatedAdminToken,
+          tokenHash: hashToken(generatedAdminToken),
+          tokenPrefix: getTokenPrefix(generatedAdminToken),
           uuid: generateUUID(),
           name: "Default Admin",
           type: "admin",
@@ -221,7 +265,8 @@ export async function initializeAuth(): Promise<void> {
 
         console.log("\n========================================================");
         console.log(`🔑 GENERATED ADMIN ACCESS TOKEN:\n\n   ${generatedAdminToken}\n`);
-        console.log("   Please save this token. It has been written to arondo.json");
+        console.log("   Please save this token now. Only its hash is stored in arondo.json,");
+        console.log("   so it cannot be recovered later.");
         console.log("========================================================\n");
       }
 
@@ -268,51 +313,48 @@ export function getArondoToken(req: NextRequest): string | null {
   return req.nextUrl.searchParams.get("token");
 }
 
-export function getRoleByToken(token: string | null): "admin" | "user" | null {
-  if (!token) return null;
+export function findClientByToken(clients: TokenInfo[], token: string): TokenInfo | undefined {
+  const targetHash = hashToken(token);
+  let match: TokenInfo | undefined;
+  for (const entry of clients) {
+    if (typeof entry.tokenHash === "string" && timingSafeEqualStrings(targetHash, entry.tokenHash)) {
+      match = entry;
+    }
+  }
+  return match;
+}
 
+function findClientDynamically(token: string): TokenInfo | undefined {
   try {
     if (fsSync.existsSync(TOKENS_FILE)) {
       const raw = fsSync.readFileSync(TOKENS_FILE, "utf-8");
       const parsed = JSON.parse(raw);
       const clients: TokenInfo[] = Array.isArray(parsed?.clients) ? parsed.clients : [];
-      const found = clients.find((t) => t.token === token);
-      if (found) return found.type;
+      const found = findClientByToken(clients, token);
+      if (found) return found;
     }
   } catch (err) {
     console.error("[auth] Failed to read arondo.json dynamically:", err);
   }
 
-  const foundCached = cachedTokens.find((t) => t.token === token);
-  if (foundCached) return foundCached.type;
-  return null;
+  return findClientByToken(cachedTokens, token);
+}
+
+export function getRoleByToken(token: string | null): "admin" | "user" | null {
+  if (!token) return null;
+  return findClientDynamically(token)?.type ?? null;
 }
 
 export function getUuidByToken(token: string | null): string | null {
   if (!token) return null;
-
-  try {
-    if (fsSync.existsSync(TOKENS_FILE)) {
-      const raw = fsSync.readFileSync(TOKENS_FILE, "utf-8");
-      const parsed = JSON.parse(raw);
-      const clients: TokenInfo[] = Array.isArray(parsed?.clients) ? parsed.clients : [];
-      const found = clients.find((t) => t.token === token);
-      if (found) return found.uuid;
-    }
-  } catch (err) {
-    console.error("[auth] Failed to read arondo.json dynamically for UUID:", err);
-  }
-
-  const foundCached = cachedTokens.find((t) => t.token === token);
-  if (foundCached) return foundCached.uuid;
-  return null;
+  return findClientDynamically(token)?.uuid ?? null;
 }
 
 export async function recordRunnerUse(token: string | null, runnerId: string): Promise<void> {
   if (!token || !runnerId) return;
 
   await updateTokensConfig((config) => {
-    const client = config.clients.find((entry) => entry.token === token);
+    const client = findClientByToken(config.clients, token);
     if (!client) return;
     client.runnerLastUsedAt = {
       ...client.runnerLastUsedAt,
@@ -322,14 +364,15 @@ export async function recordRunnerUse(token: string | null, runnerId: string): P
 }
 
 // Looks up a runner token by value using a constant-time comparison against
-// every configured runner token, so an attacker can't use response timing to
-// narrow down a valid token byte-by-byte.
+// every configured runner token hash, so an attacker can't use response
+// timing to narrow down a valid token byte-by-byte.
 export async function findRunnerTokenByToken(token: string | null): Promise<RunnerTokenInfo | null> {
   if (!token) return null;
   const { runners } = await readTokensConfig();
+  const targetHash = hashToken(token);
   let match: RunnerTokenInfo | null = null;
   for (const r of runners) {
-    if (timingSafeEqualStrings(token, r.token)) {
+    if (typeof r.tokenHash === "string" && timingSafeEqualStrings(targetHash, r.tokenHash)) {
       match = r;
     }
   }

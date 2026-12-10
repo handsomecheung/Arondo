@@ -431,7 +431,8 @@ The application enforces token-based authentication on all API routes and WebSoc
   {
     "clients": [
       {
-        "token": "32-character-hex-string",
+        "tokenHash": "sha256:64-character-hex-digest",
+        "tokenPrefix": "3-char-prefix",
         "uuid": "canonical-uuid-string",
         "name": "User Name",
         "type": "admin",
@@ -441,7 +442,8 @@ The application enforces token-based authentication on all API routes and WebSoc
     "runners": [
       {
         "id": "token-id",
-        "token": "32-character-hex-string",
+        "tokenHash": "sha256:64-character-hex-digest",
+        "tokenPrefix": "3-char-prefix",
         "name": "Runner Token Name",
         "createdAt": 1720000000000,
         "lastUsedAt": 1720000100000,
@@ -482,10 +484,10 @@ The application enforces token-based authentication on all API routes and WebSoc
     }
   }
   ```
-- **Automatic Initialization**: On server startup, `initializeAuth()` in `lib/auth.ts` verifies if at least one token of type `admin` exists in `clients`. If not, it automatically generates a 32-character hexadecimal token with a default color (`#3b82f6`), writes it to `arondo.json`, and outputs it to the server console.
+- **Automatic Initialization**: On server startup (after `runMigrations()`), `initializeAuth()` in `lib/auth.ts` verifies if at least one token of type `admin` exists in `clients`. If not, it automatically generates a 32-character hexadecimal token with a default color (`#3b82f6`), writes only its SHA-256 hash (`tokenHash`) and 3-character `tokenPrefix` to `arondo.json`, and outputs the plaintext token once to the server console. Token management `GET` endpoints (`/api/auth/client-tokens`, `/api/auth/runner-tokens`) strip `tokenHash` and return only public metadata (`uuid`/`id`, `name`, `tokenPrefix`, etc.), while `POST` returns the generated plaintext token once on creation.
 - **Runner Connection Authentication (per-runner tokens)**:
-  - Each runner authenticates with its own individually generated token, created and managed in **Admin Settings → Runner Tokens** via `/api/auth/runner-tokens`, stored alongside client tokens under `runners` in `arondo.json`.
-  - The token is sent only via the `x-runner-token` header (no longer accepted as a URL query param) and compared using a constant-time check (`timingSafeEqualStrings()` in `lib/auth.ts`).
+  - Each runner authenticates with its own individually generated token, created and managed in **Admin Settings → Runner Tokens** via `/api/auth/runner-tokens`, stored alongside client tokens under `runners` in `arondo.json` (`tokenHash` + `tokenPrefix`).
+  - The token is sent only via the `x-runner-token` header (no longer accepted as a URL query param) and verified by hashing with SHA-256 and comparing against `tokenHash` using a constant-time check (`timingSafeEqualStrings()` in `lib/auth.ts`, same as client tokens).
   - A runner token **locks to the first runner identity** that successfully registers with it (`boundRunnerId`), so a leaked token can't be replayed to impersonate a different, already-registered runner. Revoking a token disconnects its bound runner immediately. Deleting a disconnected runner clears `boundRunnerId` on its token so a future reconnect starts as a fresh identity.
   - The runner binary has no `--name` flag; it has no notion of its own display name. The bound runner token's own `name` (configured by an admin in Settings) is the runner's display name everywhere in the system (`RunnerInfo.name`, session/project lists, Runners dashboard).
   - The runner client can configure its token via the `--token` CLI flag or the `ARONDO_RUNNER_TOKEN` environment variable. Invalid or missing tokens result in a `401 Unauthorized` connection rejection.

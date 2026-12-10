@@ -10,10 +10,10 @@ import SettingsForm, {
 } from "./SettingsForm";
 
 type Token = {
-  token: string;
   name: string;
   uuid?: string;
   id?: string;
+  tokenPrefix?: string;
   type?: "admin" | "user";
   runnerName?: string;
   connected?: boolean;
@@ -23,6 +23,9 @@ type Draft = { tokens: Token[]; newName: string; generated: string[] };
 const initial: Draft = { tokens: [], newName: "", generated: [] };
 const clientUrl = "/api/auth/client-tokens";
 const runnerUrl = "/api/auth/runner-tokens";
+function getTokenKey(token: Token, runner: boolean): string {
+  return (runner ? token.id : token.uuid) ?? token.name;
+}
 const loadClients = async (): Promise<Draft> => ({
   ...initial,
   tokens: await settingsRequest<Token[]>(clientUrl),
@@ -42,44 +45,44 @@ async function persist(
   const url = runner ? runnerUrl : clientUrl;
   let committed = saved;
   for (const token of draft.tokens) {
-    const previous = committed.tokens.find((old) => old.token === token.token);
+    const key = getTokenKey(token, runner);
+    const previous = committed.tokens.find((old) => getTokenKey(old, runner) === key);
     if (previous?.name === token.name.trim()) continue;
     await settingsRequest(
       url,
       "PUT",
       runner
         ? { id: token.id, name: token.name.trim() }
-        : { role: token.type, token: token.token, name: token.name.trim() },
+        : { uuid: token.uuid, role: token.type, name: token.name.trim() },
     );
     committed = {
       ...committed,
       tokens: committed.tokens.map((old) =>
-        old.token === token.token ? { ...token, name: token.name.trim() } : old,
+        getTokenKey(old, runner) === key ? { ...token, name: token.name.trim() } : old,
       ),
     };
     checkpoint(committed);
   }
   for (const token of saved.tokens) {
-    if (draft.tokens.some((item) => item.token === token.token)) continue;
+    const key = getTokenKey(token, runner);
+    if (draft.tokens.some((item) => getTokenKey(item, runner) === key)) continue;
     await settingsRequest(
       url +
         (runner
           ? "?id=" + encodeURIComponent(token.id!)
-          : "?role=" +
-            token.type +
-            "&token=" +
-            encodeURIComponent(token.token)),
+          : "?uuid=" + encodeURIComponent(token.uuid!)),
       "DELETE",
     );
     committed = {
       ...committed,
-      tokens: committed.tokens.filter((old) => old.token !== token.token),
+      tokens: committed.tokens.filter((old) => getTokenKey(old, runner) !== key),
     };
     checkpoint(committed);
   }
   if (draft.newName.trim()) {
     const created = await settingsRequest<{
       token: string;
+      tokenPrefix?: string;
       uuid?: string;
       id?: string;
     }>(url, "POST", { name: draft.newName.trim() });
@@ -88,7 +91,9 @@ async function persist(
       tokens: [
         ...committed.tokens,
         {
-          ...created,
+          uuid: created.uuid,
+          id: created.id,
+          tokenPrefix: created.tokenPrefix ?? created.token.slice(0, 3),
           name: draft.newName.trim(),
           ...(runner ? {} : { type: "user" as const }),
         },
@@ -145,7 +150,7 @@ export default function TokenSettings({
           </p>
         )}
         {draft.tokens.map((token, index) => (
-          <div key={token.token} className={styles.tokenRow}>
+          <div key={getTokenKey(token, runner)} className={styles.tokenRow}>
             <div className={styles.tokenIdentity}>
               {!runner && (
                 <span
@@ -157,7 +162,7 @@ export default function TokenSettings({
                 </span>
               )}
               <span className={styles.maskedToken}>
-                {token.token.slice(0, 3)}…
+                {token.tokenPrefix ? `${token.tokenPrefix}…` : "•••…"}
               </span>
               <label className={styles.tokenName}>
                 <span className={styles.visuallyHidden}>
@@ -203,7 +208,7 @@ export default function TokenSettings({
                   setDraft({
                     ...draft,
                     tokens: draft.tokens.filter(
-                      (item) => item.token !== token.token,
+                      (item) => getTokenKey(item, runner) !== getTokenKey(token, runner),
                     ),
                   })
                 }

@@ -126,7 +126,10 @@ test.describe('Runners API tests', () => {
     const tokens = await listRes.json();
 
     for (const name of names) {
-      expect(tokens.some((t: any) => t.name === name)).toBeTruthy();
+      const entry = tokens.find((t: any) => t.name === name);
+      expect(entry).toBeTruthy();
+      expect(entry.token).toBeUndefined();
+      expect(entry.tokenHash).toBeUndefined();
     }
 
     // Clean up the tokens created by this test.

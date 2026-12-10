@@ -34,9 +34,9 @@ export interface Runner {
   syncGlobalRules?: boolean;
 }
 export interface TokenInfo {
-  token: string;
   uuid: string;
   name: string;
   type: "admin" | "user";
   color?: string;
+  tokenPrefix?: string;
 }

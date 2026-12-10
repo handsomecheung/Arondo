@@ -5,8 +5,11 @@ import os from 'os';
 import path from 'path';
 
 type ClientTokenResponse = {
-  token: string;
+  uuid: string;
   name?: string;
+  tokenPrefix?: string;
+  token?: string;
+  tokenHash?: string;
 };
 
 test.describe('Authentication API tests', () => {
@@ -93,15 +96,28 @@ test.describe('Authentication API tests', () => {
     const tokens = await listRes.json() as ClientTokenResponse[];
 
     for (const name of names) {
-      expect(tokens.some((t) => t.name === name)).toBeTruthy();
+      const entry = tokens.find((t) => t.name === name);
+      expect(entry).toBeTruthy();
+      expect(entry?.token).toBeUndefined();
+      expect(entry?.tokenHash).toBeUndefined();
     }
 
-    // Clean up the tokens created by this test.
+    // Verify only tokenHash (not plaintext token) is persisted to arondo.json
+    const createdPayloads = await Promise.all(createResponses.map((res) => res.json()));
+    const configDir = process.env.ARONDO_CONFIG_DIR || path.join(os.tmpdir(), 'arondo-test-config');
+    const persisted = JSON.parse(await fs.readFile(path.join(configDir, 'arondo.json'), 'utf-8'));
+    for (const created of createdPayloads) {
+      const stored = persisted.clients.find((c: { uuid: string }) => c.uuid === created.uuid);
+      expect(stored).toBeTruthy();
+      expect(stored.token).toBeUndefined();
+      expect(stored.tokenHash).toMatch(/^sha256:[0-9a-f]{64}$/);
+      expect(stored.tokenPrefix).toBe(created.token.slice(0, 3));
+    }
+
+    // Clean up the tokens created by this test by uuid.
     await Promise.all(
-      (await Promise.all(
-        createResponses.map((res) => res.json())
-      )).map(({ token }) =>
-        request.delete(`/api/auth/client-tokens?role=user&token=${token}`, {
+      createdPayloads.map(({ uuid }) =>
+        request.delete(`/api/auth/client-tokens?uuid=${uuid}`, {
           headers: { 'x-arondo-token': 'test-token-123456' },
         })
       )
@@ -125,7 +141,7 @@ test.describe('Authentication API tests', () => {
       data: { name: `Settings Preservation ${crypto.randomUUID()}` },
     });
     expect(tokenRes.status()).toBe(200);
-    const { token } = await tokenRes.json();
+    const { uuid } = await tokenRes.json();
 
     const getSettingsRes = await request.get('/api/settings', {
       headers: { 'x-arondo-token': 'test-token-123456' },
@@ -137,7 +153,7 @@ test.describe('Authentication API tests', () => {
       showHiddenFiles: false,
     });
 
-    await request.delete(`/api/auth/client-tokens?role=user&token=${token}`, {
+    await request.delete(`/api/auth/client-tokens?uuid=${uuid}`, {
       headers: { 'x-arondo-token': 'test-token-123456' },
     });
   });

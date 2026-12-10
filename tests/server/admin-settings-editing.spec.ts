@@ -95,13 +95,13 @@ async function mockSettings(page: Page) {
           ? [
               {
                 uuid: "user-1",
-                token: "user-token",
+                tokenPrefix: "use",
                 type: "user",
                 name: "Test User",
               },
             ]
           : route.request().method() === "POST"
-            ? { token: "created-user-token", uuid: "created-user-id" }
+            ? { token: "created-user-token", tokenPrefix: "cre", uuid: "created-user-id" }
             : { success: true },
     }),
   );
@@ -109,9 +109,9 @@ async function mockSettings(page: Page) {
     route.fulfill({
       json:
         route.request().method() === "GET"
-          ? [{ id: "token-1", token: "runner-token", name: "Runner Token" }]
+          ? [{ id: "token-1", tokenPrefix: "run", name: "Runner Token" }]
           : route.request().method() === "POST"
-            ? { token: "created-runner-token", id: "created-runner-id" }
+            ? { token: "created-runner-token", tokenPrefix: "cre", id: "created-runner-id" }
             : { success: true },
     }),
   );
