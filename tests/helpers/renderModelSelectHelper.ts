@@ -127,7 +127,7 @@ const chips = (html: string) =>
     .map((match) => ({ label: match[2], selected: match[1].includes('aria-selected="true"') }));
 
 const agyEffortHtml = renderToStaticMarkup(
-  React.createElement(SessionView, { ...baseProps, agentType: 'antigravity', selectedModel: 'Gemini 4 Argon (Medium)', modelDropdownOpen: false })
+  React.createElement(SessionView, { ...baseProps, agentType: 'antigravity', selectedModel: 'Gemini 4 Carbon (Medium)', modelDropdownOpen: false })
 );
 const claudeEffortHtml = renderToStaticMarkup(
   React.createElement(SessionView, { ...baseProps, agentType: 'claude', selectedModel: 'opus', modelDropdownOpen: false })
@@ -222,10 +222,9 @@ console.log(
       hasTrigger: agyHtml.includes('id="model-select-trigger"'),
       hasGeminiGroup: agyHtml.includes('model-quota-group-header">Gemini<'),
       hasAnthropicGroup: agyHtml.includes('model-quota-group-header">Anthropic &amp; Other<'),
-      hasArgonGroup: agyHtml.includes('model-quota-group-header">Gemini 4 Argon<'),
       hasGeminiModel: agyHtml.includes('dropdown-option-name">Gemini 4 Hydrogen<'),
       hasClaudeModel: agyHtml.includes('dropdown-option-name">Claude Sonnet 5.5<'),
-      hasArgonModel: agyHtml.includes('dropdown-option-name">Gemini 4 Argon<'),
+      excludesArgonModel: !agyHtml.includes('Gemini 4 Argon'),
       hasGptOssModel: agyHtml.includes('dropdown-option-name">GPT-OSS 120B<'),
       hasVariantInModelList: agyHtml.includes('(High)</span>') || agyHtml.includes('(Medium)</span>'),
       hasInlineCommentExcluded: !agyHtml.includes('# Best for complex tasks'),
@@ -244,7 +243,7 @@ console.log(
       hasOpus: claudeHtml.includes('opus'),
       hasSonnet: claudeHtml.includes('sonnet'),
       hasHaiku: claudeHtml.includes('haiku'),
-      hasArgonGroupExcluded: !claudeHtml.includes('Gemini 4 Argon'),
+      excludesAgyModels: !claudeHtml.includes('Gemini 4'),
       hasFreeModelsSwitch: claudeHtml.includes('free-models-first-toggle'),
     },
     codex: {

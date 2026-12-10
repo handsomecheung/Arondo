@@ -6,7 +6,6 @@ const GO_VARIANTS: Record<string, readonly string[]> = {
   "claude-haiku-5-5": ["low", "medium", "high", "xhigh", "max"],
   "deepseek-v4-pro": ["high", "max"],
   "deepseek-v4.1-flash": ["low", "high", "max"],
-  "gemini-4-argon": ["low", "medium", "high"],
   "glm-5.2": ["high", "max"],
   "glm-5.3": ["low", "high", "max"],
   "glm-5.3-flash": ["low", "high", "max"],

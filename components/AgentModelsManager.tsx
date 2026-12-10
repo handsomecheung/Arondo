@@ -394,7 +394,7 @@ export default function AgentModelsManager({ initialConfig, onSaved, onCancel }:
               (k, v) => handleChange("antigravityGemini", k, v),
               () => handleResetAgyGroup("gemini"),
               "e.g. Gemini 4 Hydrogen (Medium)",
-              "Gemini 4 Neon (Low) # Frontier flagship with low thinking\nGemini 4 Neon (Medium) # Frontier flagship balanced option\nGemini 4 Neon (High) # Frontier flagship with deep reasoning\nGemini 4 Neon (XHigh) # Frontier flagship with max reasoning\nGemini 4 Carbon (Low) # Workhorse with low thinking\nGemini 4 Carbon (Medium) # Balanced workhorse option\nGemini 4 Carbon (High) # Workhorse with deep reasoning\nGemini 4 Argon (Low) # Fast and lightweight option\nGemini 4 Argon (Medium) # Efficient pragmatic option\nGemini 4 Argon (High) # Deep reasoning Argon option\nGemini 4 Hydrogen (Low) # High-throughput execution model\nGemini 4 Hydrogen (Medium) # Fast execution engine\nGemini 4 Hydrogen (High) # Execution engine with deep reasoning\nGemini 4 Hydrogen (XHigh) # Max reasoning execution model\nOrchestrator (Neon) # Frontier planner with Neon\nOrchestrator (Carbon) # Balanced planner with Carbon\nOrchestrator (Argon) # Lightweight planner with Argon",
+              "Gemini 4 Neon (Low) # Frontier flagship with low thinking\nGemini 4 Neon (Medium) # Frontier flagship balanced option\nGemini 4 Neon (High) # Frontier flagship with deep reasoning\nGemini 4 Neon (XHigh) # Frontier flagship with max reasoning\nGemini 4 Carbon (Low) # Workhorse with low thinking\nGemini 4 Carbon (Medium) # Balanced workhorse option\nGemini 4 Carbon (High) # Workhorse with deep reasoning\nGemini 4 Hydrogen (Low) # High-throughput execution model\nGemini 4 Hydrogen (Medium) # Fast execution engine\nGemini 4 Hydrogen (High) # Execution engine with deep reasoning\nGemini 4 Hydrogen (XHigh) # Max reasoning execution model\nOrchestrator (Neon) # Frontier planner with Neon\nOrchestrator (Carbon) # Balanced planner with Carbon",
               "agy-gemini",
             )}
             {renderGroupCard(
@@ -453,7 +453,7 @@ export default function AgentModelsManager({ initialConfig, onSaved, onCancel }:
             (k, v) => handleChange("opencode", k, v),
             () => handleResetAgent("opencode"),
             "OpenCode default",
-            "opencode-go/gemini-4-argon\nopencode-go/glm-5.3",
+            "opencode-go/glm-5.3\nopencode-go/minimax-m3",
             "opencode",
           )}
 

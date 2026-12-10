@@ -120,7 +120,7 @@ func TestParseAgyQuotaLatestUsageFormat(t *testing.T) {
 func TestParseAgyQuotaWithDays(t *testing.T) {
 	usageText := `
 GEMINI MODELS
-  Models within this group: Gemini 4 Neon, Gemini 4 Carbon, Gemini 4 Argon, Gemini 4 Hydrogen, Orchestrator (Neon), Orchestrator (Carbon), Orchestrator (Argon), Gemini 3.8 Flash
+  Models within this group: Gemini 4 Neon, Gemini 4 Carbon, Gemini 4 Hydrogen, Orchestrator (Neon), Orchestrator (Carbon), Gemini 3.8 Flash
 
   Weekly Limit Remaining
     [██████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░] 36.22%

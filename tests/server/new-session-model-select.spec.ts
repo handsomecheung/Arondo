@@ -21,10 +21,9 @@ test.describe('New Session Model Select UI & Logic', () => {
     expect(result.agy.hasTrigger).toBe(true);
     expect(result.agy.hasGeminiGroup).toBe(true);
     expect(result.agy.hasAnthropicGroup).toBe(true);
-    expect(result.agy.hasArgonGroup).toBe(false);
     expect(result.agy.hasGeminiModel).toBe(true);
     expect(result.agy.hasClaudeModel).toBe(true);
-    expect(result.agy.hasArgonModel).toBe(true);
+    expect(result.agy.excludesArgonModel).toBe(true);
     expect(result.agy.hasGptOssModel).toBe(true);
     expect(result.agy.hasInlineCommentExcluded).toBe(true);
     expect(result.agy.hasVariantInModelList).toBe(false);
@@ -47,7 +46,7 @@ test.describe('New Session Model Select UI & Logic', () => {
     expect(result.claude.hasOpus).toBe(true);
     expect(result.claude.hasSonnet).toBe(true);
     expect(result.claude.hasHaiku).toBe(true);
-    expect(result.claude.hasArgonGroupExcluded).toBe(true);
+    expect(result.claude.excludesAgyModels).toBe(true);
 
     // 3. Codex
     expect(result.codex.hasModelRow).toBe(true);
@@ -91,8 +90,8 @@ test.describe('New Session Model Select UI & Logic', () => {
   });
 
   test('effort choices split model names and default to Auto for Antigravity', () => {
-    expect(modelFamilyOf('antigravity', 'Gemini 4 Argon (High)')).toBe('Gemini 4 Argon');
-    expect(getFamilyDefaultModel('antigravity', 'Gemini 4 Argon')).toBe('Gemini 4 Argon');
+    expect(modelFamilyOf('antigravity', 'Gemini 4 Carbon (High)')).toBe('Gemini 4 Carbon');
+    expect(getFamilyDefaultModel('antigravity', 'Gemini 4 Carbon')).toBe('Gemini 4 Carbon');
     expect(getFamilyDefaultModel('antigravity', 'GPT-OSS 120B')).toBe('GPT-OSS 120B (Medium)');
     expect(getFamilyDefaultModel('claude', 'opus')).toBe('opus');
     expect(getEffectiveModel('claude', undefined)).toBe('opus');
@@ -113,7 +112,7 @@ test.describe('New Session Model Select UI & Logic', () => {
       ['codex', 'gpt-6-sol'],
       ['pi', 'litellm/balanced-model'],
       ['opencode', 'opencode-go/minimax-m3'],
-      ['antigravity', 'Gemini 4 Argon (Medium)'],
+      ['antigravity', 'Gemini 4 Carbon (Medium)'],
     ] as const) {
       const choices = getEffortChoices(agent, model);
       expect(choices.length).toBeGreaterThan(1);
@@ -200,7 +199,7 @@ test.describe('New Session Model Select UI & Logic', () => {
 
     expect(await resolveAgentType('claude', [], { model: 'opus high' })).toMatchObject({ model: 'opus', effort: 'high' });
     expect(await resolveAgentType('pi', [], { model: 'litellm/balanced-model medium' })).toMatchObject({ model: 'litellm/balanced-model', effort: 'medium' });
-    expect(await resolveAgentType('antigravity', [], { model: 'Gemini 4 Argon (High)' })).toMatchObject({ model: 'Gemini 4 Argon (High)', effort: undefined });
+    expect(await resolveAgentType('antigravity', [], { model: 'Gemini 4 Carbon (High)' })).toMatchObject({ model: 'Gemini 4 Carbon (High)', effort: undefined });
   });
 
   test('resolveAgentType always uses configured defaultModel and only omits model when defaultModel is empty', async ({ request }) => {

@@ -224,16 +224,12 @@ const PREDEFINED_MODEL_OPTIONS: Record<string, Omit<AutoModelOption, "model">> =
   "Gemini 4 Carbon (Low)": { id: "gemini-4-carbon-low", costTier: "cheap", description: "Gemini 4 Carbon (Low)" },
   "Gemini 4 Carbon (Medium)": { id: "gemini-4-carbon-medium", costTier: "standard", description: "Gemini 4 Carbon (Medium)" },
   "Gemini 4 Carbon (High)": { id: "gemini-4-carbon-high", costTier: "strong", description: "Gemini 4 Carbon (High)" },
-  "Gemini 4 Argon (High)": { id: "gemini-4-argon-high", costTier: "strong", description: "Gemini 4 Argon with high thinking for complex tasks." },
-  "Gemini 4 Argon (Medium)": { id: "gemini-4-argon-medium", costTier: "standard", description: "Gemini 4 Argon balanced option." },
-  "Gemini 4 Argon (Low)": { id: "gemini-4-argon-low", costTier: "cheap", description: "Gemini 4 Argon low thinking for small tasks." },
   "Gemini 4 Hydrogen (High)": { id: "gemini-4-hydrogen-high", costTier: "strong", description: "Gemini 4 Hydrogen (High)" },
   "Gemini 4 Hydrogen (XHigh)": { id: "gemini-4-hydrogen-xhigh", costTier: "strong", description: "Gemini 4 Hydrogen (XHigh)" },
   "Gemini 4 Hydrogen (Medium)": { id: "gemini-4-hydrogen-medium", costTier: "standard", description: "Gemini 4 Hydrogen (Medium)" },
   "Gemini 4 Hydrogen (Low)": { id: "gemini-4-hydrogen-low", costTier: "cheap", description: "Gemini 4 Hydrogen (Low)" },
   "Orchestrator (Neon)": { id: "gemini-pro-orchestrator-neon", costTier: "strong", description: "Orchestrator (Neon)" },
   "Orchestrator (Carbon)": { id: "gemini-pro-orchestrator", costTier: "strong", description: "Orchestrator (Carbon)" },
-  "Orchestrator (Argon)": { id: "gemini-pro-orchestrator-g1-pro", costTier: "strong", description: "Orchestrator (Argon)" },
   "Claude Opus 5.5 (Low)": { id: "claude-opus-5-5-low", costTier: "standard", description: "Claude Opus 5.5 (Low)" },
   "Claude Opus 5.5 (Medium)": { id: "claude-opus-5-5-medium", costTier: "strong", description: "Claude Opus 5.5 (Medium)" },
   "Claude Opus 5.5 (High)": { id: "claude-opus-5-5-high", costTier: "strong", description: "Claude Opus 5.5 (High)" },
@@ -428,7 +424,7 @@ export function getAgyQuotaGroupForModel(model?: string, configs?: AgentModelsCo
   const cleaned = parseModelLine(model);
   if (!cleaned) return undefined;
   const lower = cleaned.toLowerCase();
-  if (lower.includes("gemini") || lower.includes("argon") || lower.includes("neon") || lower.includes("carbon") || lower.includes("hydrogen") || lower.includes("orchestrator")) return "gemini";
+  if (lower.includes("gemini") || lower.includes("neon") || lower.includes("carbon") || lower.includes("hydrogen") || lower.includes("orchestrator")) return "gemini";
   if (lower.includes("gpt-oss") || lower.includes("claude") || lower.includes("opus") || lower.includes("sonnet")) return "other";
   return "gemini";
 }

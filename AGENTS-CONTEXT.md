@@ -463,7 +463,7 @@ The application enforces token-based authentication on all API routes and WebSoc
         "antigravity": {
           "gemini": {
             "defaultModel": "Gemini 4 Hydrogen (Medium)",
-            "availableModels": ["Gemini 4 Neon (Low)", "Gemini 4 Neon (Medium)", "Gemini 4 Carbon (Medium)", "Gemini 4 Argon (Medium)", "Gemini 4 Hydrogen (Medium)", "..."]
+            "availableModels": ["Gemini 4 Neon (Low)", "Gemini 4 Neon (Medium)", "Gemini 4 Carbon (Medium)", "Gemini 4 Hydrogen (Medium)", "..."]
           },
           "other": {
             "defaultModel": "Claude Sonnet 5.5 (Medium)",

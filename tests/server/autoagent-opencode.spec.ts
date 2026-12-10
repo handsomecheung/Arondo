@@ -129,13 +129,13 @@ test('releases invalid or exhausted OpenCode locks and preserves eligible locks'
 test('limits automodel options to Go models and preserves variants and descriptions', () => {
   const config = getDefaultAgentModels();
   config.opencode = { availableModels: [
-    'opencode-go/gemini-4-argon#high # Multimodal reasoning',
+    'opencode-go/gpt-6-luna#high # Multimodal reasoning',
     'opencode-go/minimax-m3 # Everyday coding',
     'opencode/minimax-m3 # Pay as you go',
     'anthropic/claude-opus-5-5', '# comment', '',
   ] };
   expect(getModelOptionsForAgent('opencode', undefined, config)).toEqual([
-    expect.objectContaining({ model: 'opencode-go/gemini-4-argon#high', description: 'Multimodal reasoning' }),
+    expect.objectContaining({ model: 'opencode-go/gpt-6-luna#high', description: 'Multimodal reasoning' }),
     expect.objectContaining({ model: 'opencode-go/minimax-m3', description: 'Everyday coding' }),
   ]);
 });

@@ -28,14 +28,14 @@ export class AntigravityAgent extends BaseAgent {
     let effectiveModel = model;
     if (model) {
       if (/^orchestrator\b/i.test(model)) {
-        // Orchestrator models (e.g. "Orchestrator (Argon)") do not take an effort suffix
+        // Orchestrator models (e.g. "Orchestrator (Carbon)") do not take an effort suffix
         effectiveModel = model;
       } else {
         const match = model.match(/^(.+?)\s+\((Low|Medium|High|XHigh|Max)\)$/i);
         if (match) {
-          // Model name already contains effort, e.g. "Gemini 4 Argon (Medium)"
+          // Model name already contains effort, e.g. "Gemini 4 Carbon (Medium)"
         } else {
-          // Bare model name, e.g. "Gemini 4 Argon" -> resolve to Medium default
+          // Bare model name, e.g. "Gemini 4 Carbon" -> resolve to Medium default
           effectiveModel = `${model} (Medium)`;
         }
       }

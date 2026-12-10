@@ -11,7 +11,7 @@ import { getQuotaRows } from '../../lib/agent-quota-display';
 const headers = { 'x-arondo-token': 'test-token-123456' };
 
 test('OpenCode preserves variants and strips whitespace-delimited comments', () => {
-  expect(parseOpencodeModelLine('opencode-go/gemini-4-argon#high # notes')).toBe('opencode-go/gemini-4-argon#high');
+  expect(parseOpencodeModelLine('opencode-go/glm-5.3#high # notes')).toBe('opencode-go/glm-5.3#high');
   expect(parseOpencodeModelList(['# note', '', 'opencode-go/glm-5.3 # coding'])).toEqual(['opencode-go/glm-5.3']);
 });
 
@@ -68,20 +68,20 @@ test('OpenCode settings validate, persist, and resolve default and explicit mode
     });
     expect(forbidden.status()).toBe(403);
     const save = await request.post('/api/settings', { headers, data: { agentModels: { opencode: {
-      defaultModel: 'opencode-go/gemini-4-argon#high # default',
-      availableModels: ['opencode-go/gemini-4-argon#high', 'opencode-go/glm-5.3'],
+      defaultModel: 'opencode-go/glm-5.3#high # default',
+      availableModels: ['opencode-go/glm-5.3#high', 'opencode-go/minimax-m3'],
       freeModels: ['opencode/big-pickle', 'opencode-go/beam-free#high # notes'],
     } } } });
     expect(save.ok()).toBeTruthy();
     const settings = await (await request.get('/api/settings', { headers })).json();
-    expect(settings.agentModels.opencode.availableModels).toContain('opencode-go/gemini-4-argon#high');
+    expect(settings.agentModels.opencode.availableModels).toContain('opencode-go/glm-5.3#high');
     expect(settings.agentModels.opencode.freeModels).toEqual(['opencode/big-pickle', 'opencode-go/beam-free#high # notes']);
     expect(settings.agentModels.claude).toEqual(before.agentModels.claude);
     const resolved = await resolveAgentType('opencode', ['opencode']);
-    expect(resolved.model).toBe('opencode-go/gemini-4-argon#high');
-    expect((await resolveAgentType('opencode', ['opencode'], { model: 'opencode-go/glm-5.3' })).model).toBe('opencode-go/glm-5.3');
+    expect(resolved.model).toBe('opencode-go/glm-5.3#high');
+    expect((await resolveAgentType('opencode', ['opencode'], { model: 'opencode-go/minimax-m3' })).model).toBe('opencode-go/minimax-m3');
     const command = new OpencodeAgent().getCommand({ prompt: 'test', repoPath: '/tmp', model: resolved.model });
-    expect(command).toContain('--model "opencode-go/gemini-4-argon#high"');
+    expect(command).toContain('--model "opencode-go/glm-5.3#high"');
     const clear = await request.post('/api/settings', { headers, data: { agentModels: { opencode: { defaultModel: '' } } } });
     expect(clear.ok()).toBeTruthy();
     expect((await resolveAgentType('opencode', ['opencode'])).model).toBeUndefined();

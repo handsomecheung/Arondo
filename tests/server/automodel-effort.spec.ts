@@ -112,10 +112,10 @@ for (const failure of ['http-error', 'invalid-choice'] as const) {
 test('keeps the previous agy variant when Jev fails', async () => {
   status = 500;
   const result = await resolveAgentType('antigravity', ['agy'], {
-    model: 'Gemini 4 Argon', prompt: 'Continue',
-    previousRun: { agentType: 'antigravity', model: 'Gemini 4 Argon (Low)' },
+    model: 'Gemini 4 Carbon', prompt: 'Continue',
+    previousRun: { agentType: 'antigravity', model: 'Gemini 4 Carbon (Low)' },
   });
-  expect(result.model).toBe('Gemini 4 Argon (Low)');
+  expect(result.model).toBe('Gemini 4 Carbon (Low)');
 });
 
 test('times out Jev and retains the previous effort', async () => {
@@ -184,10 +184,10 @@ test('effort candidates respect model capabilities and configured OpenCode varia
   expect(getEffortOptions('opencode', 'opencode/minimax-m3', [])).toEqual([]);
   expect(getEffortOptions('opencode', 'opencode-go/mimo-v2.6-pro', [])).toEqual([]);
   const config = getDefaultAgentModels();
-  config.opencode = { availableModels: ['opencode-go/gemini-4-argon#low', 'opencode-go/gemini-4-argon#high', 'opencode-go/glm-5.3#high'] };
-  const options = getEffortOptions('opencode', 'opencode-go/gemini-4-argon#low', getModelOptionsForAgent('opencode', undefined, config));
-  expect(options.map((option) => option.model)).toEqual(['opencode-go/gemini-4-argon#low', 'opencode-go/gemini-4-argon#high']);
-  expect(getModelFamily('opencode', options[0].model)).toBe('opencode-go/gemini-4-argon');
+  config.opencode = { availableModels: ['opencode-go/kimi-k3.1-pro#low', 'opencode-go/kimi-k3.1-pro#high', 'opencode-go/glm-5.3#high'] };
+  const options = getEffortOptions('opencode', 'opencode-go/kimi-k3.1-pro#low', getModelOptionsForAgent('opencode', undefined, config));
+  expect(options.map((option) => option.model)).toEqual(['opencode-go/kimi-k3.1-pro#low', 'opencode-go/kimi-k3.1-pro#high']);
+  expect(getModelFamily('opencode', options[0].model)).toBe('opencode-go/kimi-k3.1-pro');
 });
 
 test('default OpenCode MiniMax selects thinking on each turn and preserves it on failure', async () => {
@@ -312,10 +312,10 @@ test('does not dynamically route thinking effort when model and effort are expli
   expect(opencode.model).toBe('opencode-go/minimax-m3#none');
 
   const antigravity = await resolveAgentType('antigravity', ['agy'], {
-    model: 'Gemini 4 Argon (Low)',
+    model: 'Gemini 4 Carbon (Low)',
     prompt: 'Review and rewrite the compiler backend',
   });
-  expect(antigravity.model).toBe('Gemini 4 Argon (Low)');
+  expect(antigravity.model).toBe('Gemini 4 Carbon (Low)');
 
   expect(payloads).toHaveLength(0);
 });
