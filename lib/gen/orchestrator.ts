@@ -215,6 +215,7 @@ export async function handleUserGenMessage(
   if (decision.action === "ask_user" || decision.action === "direct_reply") {
     const genMessage = await addGenMessage({
       role: "gen",
+      kind: decision.action,
       content: decision.messageToUser,
       tokenUuid,
     }, tokenUuid);
@@ -242,6 +243,7 @@ export async function handleUserGenMessage(
   if (!targetRunnerId) {
     const genMessage = await addGenMessage({
       role: "gen",
+      kind: "error",
       content: "⚠️ No available Runner was found.",
       tokenUuid,
     }, tokenUuid);
@@ -307,6 +309,7 @@ export async function handleUserGenMessage(
       } catch (err: any) {
         const genMessage = await addGenMessage({
           role: "gen",
+          kind: "error",
           content: `❌ Failed to create a temporary workspace on the Runner: ${err?.message || String(err)}`,
           tokenUuid,
         }, tokenUuid);
@@ -324,6 +327,7 @@ export async function handleUserGenMessage(
   try {
     genMessage = await addGenMessage({
       role: "gen",
+      kind: "sub_agent_status",
       content:
         decision.messageToUser ||
         (isContinuedSession
@@ -370,6 +374,7 @@ export async function handleUserGenMessage(
       }, tokenUuid);
       await addGenMessage({
         role: "gen",
+        kind: "error",
         content: `❌ Failed to start the Sub Agent: ${dispatchRes.error}`,
         tokenUuid,
       }, tokenUuid);
@@ -558,6 +563,7 @@ async function onSubAgentSessionFinished(subSession: Session): Promise<void> {
     const tokenUuid = parentGenMsg.tokenUuid || subSession.tokenUuid || clientId;
     await addGenMessage({
       role: "gen",
+      kind: "sub_agent_result",
       content: replyContent,
       tokenUuid,
     }, clientId);

@@ -251,25 +251,43 @@ export function buildHeuristicDecision(
       lower.includes(p.repoPath.toLowerCase()),
   );
 
-  // Check if the previous Gen message was asking the user to clarify the project
+  // Check if the previous Gen message was asking the user to clarify the project.
   const prevGenMsg = [...recentMessages].reverse().find((m) => m.role === "gen");
   const prevUserMsg = [...recentMessages]
     .slice(0, -1)
     .reverse()
     .find((m) => m.role === "user");
-  const wasAskingProject =
+  const wasAskingProject = Boolean(
     prevGenMsg &&
-    !prevGenMsg.subAgent &&
-    (prevGenMsg.content.includes("Project") ||
-      prevGenMsg.content.includes("プロジェクト") ||
-      prevGenMsg.content.includes("リポジトリ") ||
-      prevGenMsg.content.includes("項目") ||
-      prevGenMsg.content.includes("项目"));
+      !prevGenMsg.subAgent &&
+      (prevGenMsg.kind === "ask_user" ||
+        (!prevGenMsg.kind &&
+          prevGenMsg.content.startsWith("I could not determine which Project to use."))),
+  );
 
   const effectivePrompt =
     wasAskingProject && prevUserMsg && (matchedProjects.length === 1 || explicitNoProject)
       ? `${prevUserMsg.content}\n\n(Target clarification: ${userText})`
       : userText;
+
+  const delegateToProject = (
+    proj: AccessibleContext["projects"][number],
+    messageToUser: string,
+    shouldContinue: boolean,
+    includeMemoryFact = false,
+  ): z.infer<typeof GenDecisionSchema> => ({
+    action: "delegate_agent",
+    messageToUser,
+    noProject: false,
+    projectId: proj.id,
+    runnerId: proj.runnerId,
+    repoPath: proj.repoPath,
+    continuePreviousSession: shouldContinue,
+    subAgentPrompt: effectivePrompt,
+    ...(includeMemoryFact
+      ? { memoryFactsToAdd: [`Recent project: ${proj.folderName} (${proj.repoPath} on ${proj.runnerId})`] }
+      : {}),
+  });
 
   if (explicitNoProject) {
     const runner = ctx.runners.find((r) => r.id === memory.lastRunnerId) || ctx.runners[0];
@@ -295,19 +313,48 @@ export function buildHeuristicDecision(
       !explicitNewSession &&
       !wasAskingProject &&
       hasRecentSubSessionForTarget(recentMessages, proj.runnerId, proj.repoPath, false);
-    return {
-      action: "delegate_agent",
-      messageToUser: shouldContinue
+    return delegateToProject(
+      proj,
+      shouldContinue
         ? `Continuing the Sub Agent session in Project \`${proj.folderName}\` (\`${proj.repoPath}\` @ \`${proj.runnerName}\`).`
         : `Starting a Sub Agent in Project \`${proj.folderName}\` (\`${proj.repoPath}\` @ \`${proj.runnerName}\`).`,
-      noProject: false,
-      projectId: proj.id,
-      runnerId: proj.runnerId,
-      repoPath: proj.repoPath,
-      continuePreviousSession: shouldContinue,
-      subAgentPrompt: effectivePrompt,
-      memoryFactsToAdd: [`Recent project: ${proj.folderName} (${proj.repoPath} on ${proj.runnerId})`],
-    };
+      shouldContinue,
+      true,
+    );
+  }
+
+  const lastCompletedSubMsg = [...recentMessages]
+    .reverse()
+    .find((m) => m.subAgent && m.subAgent.status !== "running" && isWithinReuseWindow(m.subAgent));
+
+  if (matchedProjects.length > 1 && !wasAskingProject) {
+    const lastSub = lastCompletedSubMsg?.subAgent;
+    const preferredFromSub =
+      !explicitNewSession && lastSub && !lastSub.noProject
+        ? matchedProjects.find(
+            (p) => p.runnerId === lastSub.runnerId && p.repoPath === lastSub.repoPath,
+          )
+        : undefined;
+    const preferredFromMemory =
+      !preferredFromSub && memory.lastRunnerId && memory.lastRepoPath
+        ? matchedProjects.find(
+            (p) => p.runnerId === memory.lastRunnerId && p.repoPath === memory.lastRepoPath,
+          )
+        : undefined;
+    const preferred = preferredFromSub || preferredFromMemory;
+    if (preferred) {
+      const shouldContinue =
+        !explicitNewSession &&
+        hasRecentSubSessionForTarget(recentMessages, preferred.runnerId, preferred.repoPath, false);
+      return delegateToProject(
+        preferred,
+        shouldContinue
+          ? `Continuing the Sub Agent session in Project \`${preferred.folderName}\` (\`${preferred.repoPath}\` @ \`${preferred.runnerName}\`).`
+          : `Starting a Sub Agent in Project \`${preferred.folderName}\` (\`${preferred.repoPath}\` @ \`${preferred.runnerName}\`).`,
+        shouldContinue,
+        true,
+      );
+    }
   }
 
   if (ctx.projects.length === 1) {
@@ -315,18 +362,13 @@ export function buildHeuristicDecision(
     const shouldContinue =
       !explicitNewSession &&
       hasRecentSubSessionForTarget(recentMessages, proj.runnerId, proj.repoPath, false);
-    return {
-      action: "delegate_agent",
-      messageToUser: shouldContinue
+    return delegateToProject(
+      proj,
+      shouldContinue
         ? `Continuing the Sub Agent session in the registered Project \`${proj.folderName}\` (\`${proj.repoPath}\`).`
         : `Starting a Sub Agent in the registered Project \`${proj.folderName}\` (\`${proj.repoPath}\`).`,
-      noProject: false,
-      projectId: proj.id,
-      runnerId: proj.runnerId,
-      repoPath: proj.repoPath,
-      continuePreviousSession: shouldContinue,
-      subAgentPrompt: effectivePrompt,
-    };
+      shouldContinue,
+    );
   }
 
   if (ctx.projects.length === 0) {
@@ -348,11 +390,7 @@ export function buildHeuristicDecision(
 
   // If multiple projects exist and the user didn't repeat the project name,
   // check if there is an active/recent Sub-Agent session in recent conversation to continue.
-  const lastCompletedSubMsg = [...recentMessages]
-    .reverse()
-    .find((m) => m.subAgent && m.subAgent.status !== "running" && isWithinReuseWindow(m.subAgent));
-
-  if (!explicitNewSession && !wasAskingProject && lastCompletedSubMsg?.subAgent) {
+  if (matchedProjects.length === 0 && !explicitNewSession && !wasAskingProject && lastCompletedSubMsg?.subAgent) {
     const prevSub = lastCompletedSubMsg.subAgent;
     if (prevSub.noProject) {
       const runner = ctx.runners.find((r) => r.id === prevSub.runnerId);
@@ -371,31 +409,50 @@ export function buildHeuristicDecision(
         (p) => p.runnerId === prevSub.runnerId && p.repoPath === prevSub.repoPath,
       );
       if (proj) {
-        return {
-          action: "delegate_agent",
-          messageToUser: `Continuing the Sub Agent session in Project \`${proj.folderName}\` (\`${proj.repoPath}\` @ \`${proj.runnerName}\`).`,
-          noProject: false,
-          projectId: proj.id,
-          runnerId: proj.runnerId,
-          repoPath: proj.repoPath,
-          continuePreviousSession: true,
-          subAgentPrompt: effectivePrompt,
-        };
+        return delegateToProject(
+          proj,
+          `Continuing the Sub Agent session in Project \`${proj.folderName}\` (\`${proj.repoPath}\` @ \`${proj.runnerName}\`).`,
+          true,
+        );
       }
     }
   }
 
-  const projectListText = ctx.projects
+  if (matchedProjects.length === 0 && !explicitNewSession && !wasAskingProject && memory.lastRunnerId && memory.lastRepoPath) {
+    const memProj = ctx.projects.find(
+      (p) => p.runnerId === memory.lastRunnerId && p.repoPath === memory.lastRepoPath,
+    );
+    if (memProj) {
+      const shouldContinue = hasRecentSubSessionForTarget(
+        recentMessages,
+        memProj.runnerId,
+        memProj.repoPath,
+        false,
+      );
+      return delegateToProject(
+        memProj,
+        shouldContinue
+          ? `Continuing the Sub Agent session in Project \`${memProj.folderName}\` (\`${memProj.repoPath}\` @ \`${memProj.runnerName}\`).`
+          : `Starting a Sub Agent in recent Project \`${memProj.folderName}\` (\`${memProj.repoPath}\` @ \`${memProj.runnerName}\`).`,
+        shouldContinue,
+      );
+    }
+  }
+
+  const candidateProjects = matchedProjects.length > 1 ? matchedProjects : ctx.projects;
+  const projectListText = candidateProjects
     .map((p) => `- **${p.folderName}** (\`${p.repoPath}\` on \`${p.runnerName}\`)`)
     .join("\n");
 
   return {
     action: "ask_user",
     messageToUser: [
-      "I could not determine which Project to use. Please specify the target Project name, or tell me to run without a Project:",
+      matchedProjects.length > 1
+        ? "Multiple matching Projects were found. Please specify which Project to use:"
+        : "I could not determine which Project to use. Please specify the target Project name, or tell me to run without a Project:",
       "",
       projectListText,
-      "- **No Project** (run in a temporary directory)",
+      ...(matchedProjects.length > 1 ? [] : ["- **No Project** (run in a temporary directory)"]),
     ].join("\n"),
   };
 }

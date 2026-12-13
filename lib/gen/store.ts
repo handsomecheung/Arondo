@@ -55,9 +55,17 @@ export interface GenSubAgentRunInfo {
   continuedFromGenMessageId?: string;
 }
 
+export type GenMessageKind =
+  | "ask_user"
+  | "direct_reply"
+  | "sub_agent_status"
+  | "sub_agent_result"
+  | "error";
+
 export interface GenMessage {
   id: string;
   role: "user" | "gen";
+  kind?: GenMessageKind;
   content: string;
   createdAt: string;
   tokenUuid?: string;
