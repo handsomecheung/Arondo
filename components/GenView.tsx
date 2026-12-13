@@ -282,107 +282,114 @@ export default function GenView({ ws, onViewSubAgentLog }: Props) {
             const shortSessionId = sub ? formatShortSubSessionId(sub.subSessionId) : "";
 
             return (
-              <div key={msg.id} className="message agent gen-message">
-                <div className="message-avatar gen-avatar">Gen</div>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div className="message-bubble markdown-body">
+              <UserMessageCard
+                key={msg.id}
+                content={msg.content}
+                timestamp={formatTime(msg.createdAt)}
+                renderContent={(c) => (
+                  <div className="gen-message-markdown markdown-body">
                     <ReactMarkdown
                       remarkPlugins={[remarkGfm]}
                       rehypePlugins={[rehypeHighlight]}
                     >
-                      {msg.content}
+                      {c}
                     </ReactMarkdown>
-
-                    {sub && (
-                      <div
-                        className={`gen-subagent-card ${sub.status}`}
-                        data-sub-session-id={sub.subSessionId}
-                        data-turn-number={turnNumber}
-                      >
-                        <div className="gen-subagent-card-header">
-                          <div className="gen-subagent-card-badges">
-                            <span className={`gen-subagent-badge ${sub.status}`}>
-                              {sub.status === "running"
-                                ? "● Running"
-                                : sub.status === "done"
-                                  ? "✓ Completed"
-                                  : sub.status === "stopped"
-                                    ? "■ Stopped"
-                                    : "✕ Failed"}
-                            </span>
-                            <span
-                              className={`gen-subagent-session-badge ${isContinued ? "continued" : ""}`}
-                              title={`Sub-Agent Session ID: ${sub.subSessionId}`}
-                            >
-                              {isContinued
-                                ? `↻ Session #${shortSessionId} · Turn #${turnNumber} (Continued)`
-                                : `Session #${shortSessionId} · Turn #${turnNumber}`}
-                            </span>
-                          </div>
-                          <span className="gen-subagent-agent">
-                            {agentTypeLabel(sub.agentType)}
-                            {sub.model ? ` · ${sub.model}` : ""}
-                            {sub.effort ? ` (${sub.effort})` : ""}
-                          </span>
-                        </div>
-                        <div className="gen-subagent-card-meta">
-                          <span>
-                            Project: <strong>{projectLabel}</strong>
-                            {sub.repoPath && !sub.noProject ? ` (${sub.repoPath})` : ""}
-                          </span>
-                          {sub.runnerName && (
-                            <span>
-                              Runner: <strong>{sub.runnerName}</strong>
-                            </span>
-                          )}
-                          <span>
-                            Session: <strong>#{shortSessionId}</strong>
-                            {isContinued ? ` (Continued · Call #${turnNumber})` : ` (Call #${turnNumber})`}
-                          </span>
-                        </div>
-                        {sub.messageId && (
-                          <div className="gen-subagent-card-actions">
-                            <button
-                              type="button"
-                              className="gen-subagent-btn"
-                              onClick={() =>
-                                onViewSubAgentLog(
-                                  sub.subSessionId,
-                                  sub.messageId!,
-                                  sub.status === "running",
-                                )
-                              }
-                            >
-                              <IconTerminal size={13} /> View Log
-                            </button>
-                            {sub.status === "running" && (
-                              <button
-                                type="button"
-                                className="gen-subagent-btn danger"
-                                onClick={() => handleStopSubAgent(sub)}
-                              >
-                                <IconStop size={13} /> Stop
-                              </button>
-                            )}
-                          </div>
+                  </div>
+                )}
+                userName="Gen"
+                avatarText="Gen"
+                userColor="var(--accent)"
+                cardClassName="gen-message-card"
+              >
+                {sub && (
+                  <div
+                    className={`gen-subagent-card ${sub.status}`}
+                    data-sub-session-id={sub.subSessionId}
+                    data-turn-number={turnNumber}
+                  >
+                    <div className="gen-subagent-card-header">
+                      <div className="gen-subagent-card-badges">
+                        <span className={`gen-subagent-badge ${sub.status}`}>
+                          {sub.status === "running"
+                            ? "● Running"
+                            : sub.status === "done"
+                              ? "✓ Completed"
+                              : sub.status === "stopped"
+                                ? "■ Stopped"
+                                : "✕ Failed"}
+                        </span>
+                        <span
+                          className={`gen-subagent-session-badge ${isContinued ? "continued" : ""}`}
+                          title={`Sub-Agent Session ID: ${sub.subSessionId}`}
+                        >
+                          {isContinued
+                            ? `↻ Session #${shortSessionId} · Turn #${turnNumber} (Continued)`
+                            : `Session #${shortSessionId} · Turn #${turnNumber}`}
+                        </span>
+                      </div>
+                      <span className="gen-subagent-agent">
+                        {agentTypeLabel(sub.agentType)}
+                        {sub.model ? ` · ${sub.model}` : ""}
+                        {sub.effort ? ` (${sub.effort})` : ""}
+                      </span>
+                    </div>
+                    <div className="gen-subagent-card-meta">
+                      <span>
+                        Project: <strong>{projectLabel}</strong>
+                        {sub.repoPath && !sub.noProject ? ` (${sub.repoPath})` : ""}
+                      </span>
+                      {sub.runnerName && (
+                        <span>
+                          Runner: <strong>{sub.runnerName}</strong>
+                        </span>
+                      )}
+                      <span>
+                        Session: <strong>#{shortSessionId}</strong>
+                        {isContinued ? ` (Continued · Call #${turnNumber})` : ` (Call #${turnNumber})`}
+                      </span>
+                    </div>
+                    {sub.messageId && (
+                      <div className="gen-subagent-card-actions">
+                        <button
+                          type="button"
+                          className="gen-subagent-btn"
+                          onClick={() =>
+                            onViewSubAgentLog(
+                              sub.subSessionId,
+                              sub.messageId!,
+                              sub.status === "running",
+                            )
+                          }
+                        >
+                          <IconTerminal size={13} /> View Log
+                        </button>
+                        {sub.status === "running" && (
+                          <button
+                            type="button"
+                            className="gen-subagent-btn danger"
+                            onClick={() => handleStopSubAgent(sub)}
+                          >
+                            <IconStop size={13} /> Stop
+                          </button>
                         )}
                       </div>
                     )}
                   </div>
-                  <div className="message-time">{formatTime(msg.createdAt)}</div>
-                </div>
-              </div>
+                )}
+              </UserMessageCard>
             );
           })
         )}
 
         {sending && (
-          <div className="message agent gen-message">
-            <div className="message-avatar gen-avatar">Gen</div>
-            <div>
-              <div className="message-bubble">Thinking…</div>
-            </div>
-          </div>
+          <UserMessageCard
+            content="Thinking…"
+            renderContent={(c) => c}
+            userName="Gen"
+            avatarText="Gen"
+            userColor="var(--accent)"
+            cardClassName="gen-message-card"
+          />
         )}
 
         <div ref={chatBottomRef} />

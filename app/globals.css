@@ -4490,12 +4490,21 @@ pre.agent-exec-output {
   overflow: hidden;
 }
 
-.gen-avatar {
-  font-size: 10px;
-  font-weight: 700;
-  background: var(--accent-glow);
-  color: var(--accent);
-  border: 1px solid var(--border-accent);
+.exec-card.gen-message-card {
+  background: rgba(2, 132, 199, 0.08);
+  border-color: rgba(2, 132, 199, 0.25);
+}
+
+.gen-message-card .user-message-card-content {
+  white-space: normal;
+}
+
+.gen-message-markdown > :first-child {
+  margin-top: 0;
+}
+
+.gen-message-markdown > :last-child {
+  margin-bottom: 0;
 }
 
 .gen-status-banner {

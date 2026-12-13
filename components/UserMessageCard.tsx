@@ -20,6 +20,9 @@ export interface UserMessageCardProps {
   userColor?: string;
   sessionId?: string;
   files?: MessageFileAttachment[];
+  avatarText?: string;
+  cardClassName?: string;
+  children?: React.ReactNode;
 }
 
 interface ImagePreview {
@@ -63,6 +66,9 @@ export default function UserMessageCard({
   userColor,
   sessionId,
   files,
+  avatarText,
+  cardClassName,
+  children,
 }: UserMessageCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -168,10 +174,11 @@ export default function UserMessageCard({
 
   const displayName = userName || "User";
   const displayColor = userColor || "#6b7280";
+  const displayAvatar = avatarText || displayName.charAt(0) || "?";
 
   return (
     <div
-      className="exec-card user-message-card"
+      className={`exec-card user-message-card${cardClassName ? ` ${cardClassName}` : ""}`}
       onDoubleClick={handleCardDoubleClick}
     >
       <div className="exec-card-header">
@@ -186,16 +193,17 @@ export default function UserMessageCard({
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            fontSize: 12,
+            fontSize: displayAvatar.length > 2 ? 10 : 12,
             fontWeight: 600,
             flexShrink: 0,
-            textTransform: "uppercase",
+            textTransform: avatarText ? "none" : "uppercase",
           }}
         >
-          {displayName.charAt(0) || "?"}
+          {displayAvatar}
         </div>
         <div className="exec-card-info user-message-card-content">
           {textContent ? (renderContent ? renderContent(textContent) : textContent) : null}
+          {children}
 
           {resolvedFiles.length > 0 && (
             <div className="user-message-files">
