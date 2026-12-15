@@ -7,6 +7,11 @@ export interface AdminSettingsData {
   showAutomationSessions?: boolean;
   enableAutomodel?: boolean;
   agentModels?: AgentModelsConfig;
+  costModels?: string[];
+  costModelsAutoRefresh?: boolean;
+  costModelsLastRefreshedAt?: string;
+  costModelsLastRefreshError?: string;
+  costModelsGoogleConfigured?: boolean;
   webPushContactEmail?: string;
   llmApiKeys?: Record<
     | "ENV_TYPESAFE_API_KEY"

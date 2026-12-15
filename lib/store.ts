@@ -59,6 +59,10 @@ export interface AppSettings {
   enableAutomodel?: boolean;
   llmApiKeys?: Partial<Record<LlmApiKeySettingKey, string>>;
   agentModels?: AgentModelsConfig;
+  costModels?: string[];
+  costModelsAutoRefresh?: boolean;
+  costModelsLastRefreshedAt?: string;
+  costModelsLastRefreshError?: string;
 }
 
 interface ArondoConfigWithSettings {
@@ -126,6 +130,8 @@ export interface Session {
   // Prefer OpenCode's free models in Auto Mode, falling back to normal selection
   // when OpenCode is unavailable or has no eligible free models.
   freeModelsFirst?: boolean;
+  // Prefer the lowest-cost eligible model from the configured cost-ordered list.
+  costFirst?: boolean;
   tokenUuid?: string;
   // Set to true if the session only allows a single message (automation).
   once?: boolean;
@@ -191,6 +197,8 @@ export interface Message {
   resolvedEffort?: AutoModelEffort;
   resolvedAgyQuotaGroup?: "gemini" | "other";
   usedFreeModelsFirst?: boolean;
+  usedCostFirst?: boolean;
+  costFirstTriedModels?: string[];
   prompt?: string;
   tokenUuid?: string;
   userName?: string;

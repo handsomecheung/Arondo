@@ -4,7 +4,7 @@ import { ClaudeCodeAgent } from "./claude";
 import { CodexAgent } from "./codex";
 import { OpencodeAgent } from "./opencode";
 import { PiAgent } from "./pi";
-import { getAgyQuotaGroupForModel, getConfiguredDefaultModel, getModelOptionsForAgent, isAgentQuotaExhausted, isModelAvailableForAgent, isOpencodeGoModel, selectAgent, selectFreeOpencodeAgent, type AgyQuotaGroup, type OpencodeQuotaRef } from "../autoagent";
+import { getAgyQuotaGroupForModel, getConfiguredDefaultModel, getModelOptionsForAgent, isAgentQuotaExhausted, isModelAvailableForAgent, isOpencodeGoModel, selectAgent, selectCostFirstAgent, selectFreeOpencodeAgent, type AgyQuotaGroup, type OpencodeQuotaRef } from "../autoagent";
 import type { AgentModelsConfig } from "../agentModels";
 import { routeModel, type AutoModelEffort, type AutoModelOption } from "../llm/automodel";
 import { getAgentModelsConfig } from "../store";
@@ -55,6 +55,7 @@ export interface ResolvedAgent {
   modelOptions?: AutoModelOption[];
   agyQuotaGroup?: AgyQuotaGroup;
   usedFreeModelsFirst?: boolean;
+  usedCostFirst?: boolean;
 }
 
 interface ResolveAgentOptions {
@@ -68,6 +69,9 @@ interface ResolveAgentOptions {
   previousRun?: Pick<ResolvedAgent, "agentType" | "model" | "effort">;
   context?: string;
   freeModelsFirst?: boolean;
+  costFirst?: boolean;
+  costFirstRunnerId?: string;
+  costFirstExcludeModels?: Set<string>;
 }
 
 /**
@@ -92,6 +96,28 @@ export async function resolveAgentType(
   options: ResolveAgentOptions = {},
 ): Promise<ResolvedAgent | null> {
   const agentModels = await getAgentModelsConfig();
+  if (options.costFirst) {
+    const preferredAgent = agentType !== "auto" ? (agentType as ConcreteAgentType) : undefined;
+    const costSelected = await selectCostFirstAgent(runnerAgentBinaries, agentModels, {
+      preferredAgentType: preferredAgent,
+      opencodeQuotaRef: options.opencodeQuotaRef,
+      runnerId: options.costFirstRunnerId,
+      excludeModels: options.costFirstExcludeModels,
+    });
+    if (costSelected) {
+      await options.autoagentLog?.([
+        "## Cost first",
+        JSON.stringify({
+          agentType: costSelected.agentType,
+          model: costSelected.model,
+          effort: costSelected.effort,
+        }, null, 2),
+        "",
+      ].join("\n"));
+      return { ...costSelected, usedCostFirst: true };
+    }
+    await options.autoagentLog?.("[autoagent] Cost-first list empty or no eligible candidate. Falling back to normal selection.\n");
+  }
   const freeModelsFirstEligible = agentType === "auto" || agentType === "opencode";
   if (freeModelsFirstEligible && options.freeModelsFirst) {
     const freeSelected = await selectFreeOpencodeAgent(

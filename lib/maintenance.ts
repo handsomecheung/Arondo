@@ -1,4 +1,5 @@
 import { processQuotaErrorRetries } from "./heartbeat";
+import { maybeRefreshCostModelsDaily } from "./costModelsRefresh";
 import { aggregateQuota } from "./quota-aggregator";
 import { runnerManager } from "./runner-manager";
 import {
@@ -39,6 +40,11 @@ async function runMaintenance(): Promise<void> {
       await processQuotaErrorRetries();
     } catch (err) {
       console.error("[maintenance] quota retry processing failed:", err);
+    }
+    try {
+      await maybeRefreshCostModelsDaily();
+    } catch (err) {
+      console.error("[maintenance] cost models refresh failed:", err);
     }
     try {
       await processPendingTodoMessages();

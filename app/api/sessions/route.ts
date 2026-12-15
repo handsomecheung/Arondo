@@ -88,7 +88,7 @@ export async function GET(request: NextRequest) {
 export async function POST(req: NextRequest) {
   const token = getArondoToken(req);
   const body = await req.json();
-  const { id: idInput, prompt, message, repoPath: repoPathInput, tempDir, automation, noProject: noProjectInput, once, cache, cacheKey: cacheKeyInput, agentType = "auto", runnerId: runnerIdInput, name, isDraft, draftTrigger = "codebaseReady", draftAt, force, files, model, freeModelsFirst } = body as {
+  const { id: idInput, prompt, message, repoPath: repoPathInput, tempDir, automation, noProject: noProjectInput, once, cache, cacheKey: cacheKeyInput, agentType = "auto", runnerId: runnerIdInput, name, isDraft, draftTrigger = "codebaseReady", draftAt, force, files, model, freeModelsFirst, costFirst } = body as {
     id?: string;
     prompt: string;
     message?: string;
@@ -109,6 +109,7 @@ export async function POST(req: NextRequest) {
     files?: MessageFile[];
     model?: string;
     freeModelsFirst?: boolean;
+    costFirst?: boolean;
   };
 
   if (idInput !== undefined && typeof idInput === "string" && idInput.trim()) {
@@ -136,6 +137,9 @@ export async function POST(req: NextRequest) {
 
   if (freeModelsFirst !== undefined && typeof freeModelsFirst !== "boolean") {
     return NextResponse.json({ error: "freeModelsFirst must be a boolean" }, { status: 400 });
+  }
+  if (costFirst !== undefined && typeof costFirst !== "boolean") {
+    return NextResponse.json({ error: "costFirst must be a boolean" }, { status: 400 });
   }
 
   if (cache !== undefined && cache !== "off") {
@@ -229,6 +233,7 @@ export async function POST(req: NextRequest) {
       agentType,
       model: model?.trim() || undefined,
       freeModelsFirst: freeModelsFirst ? true : undefined,
+      costFirst: costFirst ? true : undefined,
       repoPath,
       runnerId: runnerId || "",
       tokenUuid: getUuidByToken(token) || undefined,
@@ -250,6 +255,7 @@ export async function POST(req: NextRequest) {
       agentType,
       model: model?.trim() || undefined,
       freeModelsFirst: freeModelsFirst ? true : undefined,
+      costFirst: costFirst ? true : undefined,
       repoPath,
       runnerId: runnerId || "",
       tokenUuid: getUuidByToken(token) || undefined,
@@ -293,6 +299,7 @@ export async function POST(req: NextRequest) {
     files,
     model: model?.trim() || undefined,
     freeModelsFirst: freeModelsFirst ? true : undefined,
+    costFirst: costFirst ? true : undefined,
   });
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });

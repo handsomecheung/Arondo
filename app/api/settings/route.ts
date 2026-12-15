@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getArondoToken, getRoleByToken, isValidToken } from "@/lib/auth";
 import { updateAppSettings, getAppSettings, getSessionArchiveDays, getAutomationSessionRetentionHours, getShowHiddenFiles, getEnableAutomodel, getAgentModelsConfig, type AgentModelsConfig } from "@/lib/store";
 import { isAutoAgentExcludable, DEFAULT_AGENT_MODELS } from "@/lib/agentModels";
+import { DEFAULT_COST_MODEL_LINES, validateCostModelLines } from "@/lib/costModels";
+import { isGoogleCostRefreshConfigured } from "@/lib/costModelsRefresh";
 import {
   getLlmApiKeyStatus,
   LLM_API_KEY_DEFAULTS,
@@ -40,6 +42,11 @@ export async function GET(request: NextRequest) {
     llmApiKeys,
     agentModels,
     webPushContactEmail,
+    costModels: appSettings.costModels ?? DEFAULT_COST_MODEL_LINES,
+    costModelsAutoRefresh: appSettings.costModelsAutoRefresh ?? true,
+    costModelsLastRefreshedAt: appSettings.costModelsLastRefreshedAt,
+    costModelsLastRefreshError: appSettings.costModelsLastRefreshError,
+    costModelsGoogleConfigured: isGoogleCostRefreshConfigured(),
   });
 }
 
@@ -58,6 +65,8 @@ export async function POST(request: NextRequest) {
     enableAutomodel,
     llmApiKeys,
     agentModels,
+    costModels,
+    costModelsAutoRefresh,
     webPushContactEmail,
     runnerDownloadUrl,
   } = await request.json();
@@ -83,6 +92,18 @@ export async function POST(request: NextRequest) {
   }
   if (enableAutomodel !== undefined && typeof enableAutomodel !== "boolean") {
     return NextResponse.json({ error: "enableAutomodel must be a boolean" }, { status: 400 });
+  }
+  if (costModelsAutoRefresh !== undefined && typeof costModelsAutoRefresh !== "boolean") {
+    return NextResponse.json({ error: "costModelsAutoRefresh must be a boolean" }, { status: 400 });
+  }
+  if (costModels !== undefined) {
+    if (!Array.isArray(costModels) || !costModels.every((m: unknown) => typeof m === "string")) {
+      return NextResponse.json({ error: "costModels must be an array of strings" }, { status: 400 });
+    }
+    const costErr = validateCostModelLines(costModels);
+    if (costErr) {
+      return NextResponse.json({ error: `Invalid costModels: ${costErr}` }, { status: 400 });
+    }
   }
   if (llmApiKeys !== undefined && (typeof llmApiKeys !== "object" || llmApiKeys === null || Array.isArray(llmApiKeys))) {
     return NextResponse.json({ error: "llmApiKeys must be an object" }, { status: 400 });
@@ -142,6 +163,8 @@ export async function POST(request: NextRequest) {
     automationSessionRetentionHours?: number;
     showHiddenFiles?: boolean;
     showAutomationSessions?: boolean;
+    costModels?: string[];
+    costModelsAutoRefresh?: boolean;
     enableAutomodel?: boolean;
     llmApiKeys?: Partial<Record<LlmApiKeySettingKey, string | undefined>>;
     agentModels?: AgentModelsConfig;
@@ -226,6 +249,15 @@ export async function POST(request: NextRequest) {
       : current.autoAgentExcluded ?? [];
     patch.agentModels = next;
   }
+  if (costModels !== undefined) {
+    patch.costModels = costModels.map((line: string) => line.trim()).filter(Boolean);
+    if (costModelsAutoRefresh === undefined) {
+      patch.costModelsAutoRefresh = false;
+    }
+  }
+  if (costModelsAutoRefresh !== undefined) {
+    patch.costModelsAutoRefresh = costModelsAutoRefresh;
+  }
 
   let nextContactEmail: string | undefined;
   if (webPushContactEmail !== undefined) {
@@ -245,6 +277,11 @@ export async function POST(request: NextRequest) {
     enableAutomodel: updated.enableAutomodel !== undefined ? updated.enableAutomodel : false,
     llmApiKeys: status,
     agentModels: updated.agentModels || (await getAgentModelsConfig()),
+    costModels: updated.costModels ?? DEFAULT_COST_MODEL_LINES,
+    costModelsAutoRefresh: updated.costModelsAutoRefresh ?? true,
+    costModelsLastRefreshedAt: updated.costModelsLastRefreshedAt,
+    costModelsLastRefreshError: updated.costModelsLastRefreshError,
+    costModelsGoogleConfigured: isGoogleCostRefreshConfigured(),
     webPushContactEmail: nextContactEmail,
   });
 }

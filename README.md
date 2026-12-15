@@ -181,8 +181,8 @@ cli/arondo-cli send \
 # Continue an existing session or run a slash command on the current repo
 cli/arondo-cli send --resume "/commit"
 
-# Prefer OpenCode's free models for a new session (falls back when unavailable)
-cli/arondo-cli send --runner-id <runner_id> --free-first "Fix the failing test"
+# Prefer lowest-cost models from the configured cost ranking for a new session (falls back on failure)
+cli/arondo-cli send --runner-id <runner_id> --cost-first "Fix the failing test"
 
 # Attach local files (repeatable, max 50 MB each) to a new or existing session
 cli/arondo-cli send --resume --attach ./error.log --attach ./screenshot.png "Why does this fail?"

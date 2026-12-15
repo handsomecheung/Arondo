@@ -1,10 +1,16 @@
 import fs from "fs/promises";
 import path from "path";
 import type { ConcreteAgentType } from "./agents/index";
-import { getSessionLog, getAgentModelsConfig, getDefaultAgentModels, parseModelLine, parseModelList, type AgentModelsConfig, type Message } from "./store";
+import { getSessionLog, getAgentModelsConfig, getAppSettings, getDefaultAgentModels, parseModelLine, parseModelList, type AgentModelsConfig, type Message } from "./store";
 import { getConfigDir } from "./config";
 import { stripAnsi } from "./ansi";
 import type { AutoModelCostTier, AutoModelEffort, AutoModelOption } from "./llm/automodel";
+import {
+  agentTypeToBinaryName,
+  getCostQuotaScope,
+  isCostQuotaScopeExhausted,
+  parseCostModelLines,
+} from "./costModels";
 import {
   getOpencodeModelGroups,
   parseOpencodeModelLine,
@@ -472,6 +478,74 @@ export async function selectFreeOpencodeAgent(
   }
   if (modelOptions.length === 0) return null;
   return { agentType: "opencode", model: modelOptions[0].model, modelOptions };
+}
+
+/**
+ * Selects the lowest-cost eligible agent and model from the configured cost-ordered list.
+ * Returns null when the list is empty or no candidate is available/non-exhausted.
+ */
+export async function selectCostFirstAgent(
+  runnerAgentBinaries: string[],
+  agentModels: AgentModelsConfig,
+  options?: {
+    preferredAgentType?: ConcreteAgentType;
+    opencodeQuotaRef?: OpencodeQuotaRef | null;
+    runnerId?: string;
+    excludeModels?: Set<string>;
+  },
+): Promise<ResolvedAgent | null> {
+  const settings = await getAppSettings();
+  const entries = parseCostModelLines(settings.costModels);
+  if (entries.length === 0) return null;
+
+  const excluded = new Set<AutoAgentExcludable>(agentModels.autoAgentExcluded ?? []);
+  const latestEntryByType = getLatestQuotaByType(await readQuota(), options?.opencodeQuotaRef);
+
+  for (const entry of entries) {
+    if (options?.preferredAgentType && entry.agentType !== options.preferredAgentType) {
+      continue;
+    }
+    const modelKey = `${entry.agentType}:${entry.model}`;
+    if (options?.excludeModels?.has(modelKey)) {
+      continue;
+    }
+    const binary = agentTypeToBinaryName(entry.agentType);
+    if (!runnerAgentBinaries.includes(binary) || excluded.has(binary)) {
+      continue;
+    }
+
+    const scope = getCostQuotaScope(entry.agentType, entry.model, agentModels);
+    if (isCostQuotaScopeExhausted(options?.runnerId, scope)) {
+      continue;
+    }
+
+    let agyQuotaGroup: AgyQuotaGroup | undefined;
+    if (entry.agentType === "opencode" && scope === "opencode:go") {
+      if (!hasOpencodeSubscriptionQuota(latestEntryByType.get("opencode"))) {
+        continue;
+      }
+    } else if (entry.agentType === "antigravity") {
+      agyQuotaGroup = scope === "antigravity:other" ? "other" : "gemini";
+      const metrics = getQuotaMetrics(latestEntryByType.get("antigravity"), agyQuotaGroup, "antigravity");
+      if (isExhausted(metrics)) continue;
+    } else if (entry.agentType === "claude" || entry.agentType === "codex") {
+      const metrics = getQuotaMetrics(latestEntryByType.get(entry.agentType), undefined, entry.agentType);
+      if (isExhausted(metrics)) continue;
+    }
+
+    const parsed = entry.agentType === "claude" || entry.agentType === "codex" || entry.agentType === "pi"
+      ? splitCodexModel(entry.model)
+      : { model: entry.model };
+    return {
+      agentType: entry.agentType,
+      model: parsed.model ?? entry.model,
+      effort: parsed.effort,
+      agyQuotaGroup,
+      modelOptions: [buildModelOption(entry.model, entry.agentType)],
+    };
+  }
+
+  return null;
 }
 
 /**

@@ -23,6 +23,7 @@ import {
 } from "./store";
 import { getAgent, resolveAgentType, PROMPT_ENV_VAR, type ConcreteAgentType, type ResolvedAgent } from "./agents";
 import { isOpencodeFreeModel } from "./agentModels";
+import { getCostQuotaScope, markCostQuotaScopeExhausted } from "./costModels";
 import { buildCrossAgentContext } from "./autoagent";
 import type { AutoModelEffort } from "./llm/automodel";
 import { buildEffortContext } from "./llm/automodel/context";
@@ -46,6 +47,7 @@ async function launchSessionAgentRun(opts: {
   taskCreatedAt: number;
   cache?: "on" | "off";
   tokenUuid?: string;
+  costFirstTriedModels?: string[];
 }) {
   const systemMsg = await addMessage({
     id: opts.systemMessageId,
@@ -59,6 +61,8 @@ async function launchSessionAgentRun(opts: {
     resolvedEffort: opts.resolved.effort,
     resolvedAgyQuotaGroup: opts.resolved.agyQuotaGroup,
     usedFreeModelsFirst: opts.resolved.usedFreeModelsFirst ? true : undefined,
+    usedCostFirst: opts.resolved.usedCostFirst ? true : undefined,
+    costFirstTriedModels: opts.costFirstTriedModels,
     prompt: opts.fullPrompt,
     cache: opts.cache,
     tokenUuid: opts.tokenUuid,
@@ -76,6 +80,7 @@ async function launchSessionAgentRun(opts: {
     agentType: opts.resolved.agentType,
     agyQuotaGroup: opts.resolved.agyQuotaGroup,
     usedFreeModelsFirst: opts.resolved.usedFreeModelsFirst ? true : undefined,
+    usedCostFirst: opts.resolved.usedCostFirst ? true : undefined,
     command: opts.command,
     prompt: opts.taskPrompt,
     cache: opts.cache,
@@ -191,6 +196,8 @@ export async function dispatchDetachedAgent(
     once: session.once,
     model: !agentType || agentType === session.agentType ? session.model : undefined,
     freeModelsFirst: session.freeModelsFirst,
+    costFirst: session.costFirst,
+    costFirstRunnerId: session.runnerId,
   });
 
   if (!resolved) return { ok: false, error: "No Auto Mode agent has available quota above 2%", status: 503 };
@@ -387,6 +394,8 @@ export async function dispatchFollowupMessage(
     automodelLog: (text) => appendAutomodelLog(sessionId, systemMessageId, text, session.tokenUuid),
     model: session.model,
     freeModelsFirst: session.freeModelsFirst,
+    costFirst: session.costFirst,
+    costFirstRunnerId: session.runnerId,
     previousRun: lastAgentRun ? {
       agentType: lastAgentRun.resolvedAgentType as ConcreteAgentType,
       model: lastAgentRun.resolvedModel,
@@ -492,7 +501,7 @@ export async function dispatchCreateSession(
   repoPath: string,
   agentType: string,
   prompt: string,
-  opts: { id?: string; name?: string; tokenUuid?: string; displayMessage?: string; noProject?: boolean; automation?: boolean; once?: boolean; cache?: "on" | "off"; cacheKey?: string; files?: MessageFile[]; model?: string; freeModelsFirst?: boolean } = {},
+  opts: { id?: string; name?: string; tokenUuid?: string; displayMessage?: string; noProject?: boolean; automation?: boolean; once?: boolean; cache?: "on" | "off"; cacheKey?: string; files?: MessageFile[]; model?: string; freeModelsFirst?: boolean; costFirst?: boolean } = {},
 ): Promise<ActionResult> {
   const taskStartedAt = Date.now();
   const trimmedPrompt = prompt.trim();
@@ -516,6 +525,7 @@ export async function dispatchCreateSession(
         agentType,
         model: opts.model?.trim() || undefined,
         freeModelsFirst: opts.freeModelsFirst ? true : undefined,
+        costFirst: opts.costFirst ? true : undefined,
         repoPath,
         runnerId,
         tokenUuid: opts.tokenUuid,
@@ -589,6 +599,7 @@ export async function dispatchCreateSession(
       agentType,
       model: opts.model?.trim() || undefined,
       freeModelsFirst: opts.freeModelsFirst ? true : undefined,
+      costFirst: opts.costFirst ? true : undefined,
       repoPath,
       runnerId,
       tokenUuid: opts.tokenUuid,
@@ -648,6 +659,8 @@ export async function dispatchCreateSession(
     once: opts.once,
     model: opts.model,
     freeModelsFirst: opts.freeModelsFirst,
+    costFirst: opts.costFirst,
+    costFirstRunnerId: runnerId,
   });
   if (!resolved) return { ok: false, error: "No Auto Mode agent has available quota above 2%", status: 503 };
   const resolvedType = resolved.agentType;
@@ -669,6 +682,7 @@ export async function dispatchCreateSession(
     agentType,
     model: opts.model?.trim() || undefined,
     freeModelsFirst: opts.freeModelsFirst ? true : undefined,
+    costFirst: opts.costFirst ? true : undefined,
     repoPath,
     runnerId,
     tokenUuid: opts.tokenUuid,
@@ -831,6 +845,152 @@ export async function dispatchFreeFirstQuotaFallback(opts: {
     taskCreatedAt: Date.now(),
     cache: session.cache,
     tokenUuid: session.tokenUuid,
+  });
+
+  return true;
+}
+
+/**
+ * Automatically retries a failed Cost-First run using the next eligible model in the
+ * cost-ordered list (skipping the exhausted quotaScope on quota_exhausted),
+ * or falls back to normal agent/model selection when no cost-first candidates remain.
+ */
+export async function dispatchCostFirstFallback(opts: {
+  sessionId: string;
+  failedMessageId: string;
+  prompt?: string;
+  rawExitCode?: number;
+  statusOverride?: boolean;
+  failureKind?: string;
+  overrideReason?: string;
+}): Promise<boolean> {
+  const session = await getSession(opts.sessionId);
+  if (!session) return false;
+
+  const runnerId = runnerManager.resolveRunnerId(session.runnerId);
+  if (!runnerId) return false;
+  const runnerConn = runnerManager.getRunner(runnerId);
+  if (!runnerConn || !runnerConn.info.connected) return false;
+
+  const messages = await getMessages(session.id);
+  const failedIdx = messages.findIndex((m) => m.id === opts.failedMessageId);
+  const failedMsg = failedIdx >= 0 ? messages[failedIdx] : undefined;
+  const priorMessages = failedIdx >= 0 ? messages.slice(0, failedIdx) : messages;
+
+  let prompt = opts.prompt?.trim();
+  if (!prompt) {
+    const lastUserMsg = [...priorMessages].reverse().find(
+      (m) => m.role === "user" && m.type !== "user-todo",
+    );
+    prompt = (lastUserMsg?.prompt || lastUserMsg?.content)?.trim();
+  }
+  if (!prompt) return false;
+
+  const agentModels = await getAgentModelsConfig();
+  if (
+    opts.failureKind === "quota_exhausted" &&
+    failedMsg?.resolvedAgentType &&
+    failedMsg?.resolvedModel
+  ) {
+    const scope = getCostQuotaScope(
+      failedMsg.resolvedAgentType as ConcreteAgentType,
+      failedMsg.resolvedModel,
+      agentModels,
+    );
+    markCostQuotaScopeExhausted(runnerId, scope);
+  }
+
+  const triedSet = new Set<string>(failedMsg?.costFirstTriedModels ?? []);
+  if (failedMsg?.resolvedAgentType && failedMsg?.resolvedModel) {
+    triedSet.add(`${failedMsg.resolvedAgentType}:${failedMsg.resolvedModel}`);
+  }
+  const triedModels = [...triedSet];
+
+  const systemMessageId = crypto.randomUUID();
+  const resolved: ResolvedAgent | null = await resolveAgentType(session.agentType, runnerConn.info.agents ?? [], {
+    opencodeQuotaRef: runnerConn.info.quotaAgents?.find((entry) => entry.Type === "opencode") ?? null,
+    prompt,
+    autoagentLog: (text) => appendAutoagentLog(session.id, systemMessageId, text, session.tokenUuid),
+    automodelLog: (text) => appendAutomodelLog(session.id, systemMessageId, text, session.tokenUuid),
+    once: session.once,
+    model: session.model,
+    costFirst: true,
+    costFirstRunnerId: runnerId,
+    costFirstExcludeModels: triedSet,
+    context: session.once ? undefined : await buildEffortContext(session.id, priorMessages),
+  });
+  if (!resolved) return false;
+  if (!resolved.usedCostFirst && resolved.model && triedSet.has(`${resolved.agentType}:${resolved.model}`)) {
+    return false;
+  }
+
+  const fallbackReturn = await addMessage({
+    sessionId: session.id,
+    role: "system",
+    content: resolved.usedCostFirst
+      ? `⚠️ ${failedMsg?.resolvedModel || "Cost-first model"} failed (${opts.failureKind || "error"}) — retrying with next cost-effective model (${resolved.agentType}${resolved.model ? ` / ${resolved.model}` : ""}).`
+      : `⚠️ Cost-first candidates exhausted — retrying with normal agent/model selection.`,
+    type: "agent-return",
+    parentId: opts.failedMessageId,
+    rawExitCode: opts.rawExitCode,
+    statusOverride: opts.statusOverride,
+    failureKind: opts.failureKind as any,
+    overrideReason: opts.overrideReason,
+  });
+  eventBus.publish({ type: "message_added", payload: fallbackReturn });
+
+  const resolvedType = resolved.agentType;
+  const priorRuns = priorMessages.filter((m) => m.type === "agent-run" && m.resolvedAgentType);
+  const lastPriorRun = priorRuns[priorRuns.length - 1];
+  const prevResolvedType = lastPriorRun?.resolvedAgentType;
+  const isAgentSwitch = !!prevResolvedType && prevResolvedType !== resolvedType;
+  const isResume = isAgentSwitch
+    ? priorRuns.some((m) => m.resolvedAgentType === resolvedType)
+    : priorRuns.length > 0;
+
+  let effectivePrompt = prompt;
+  if (isAgentSwitch) {
+    const ctx = await buildCrossAgentContext(session.id, resolvedType, priorMessages);
+    if (ctx) effectivePrompt = `${ctx}\n\n${effectivePrompt}`;
+  }
+
+  const agent = getAgent(resolvedType);
+  const fullPrompt = agent.buildPrompt(effectivePrompt);
+  const command = agent.getCommand({
+    prompt: effectivePrompt,
+    repoPath: session.repoPath,
+    sessionId: session.id,
+    isResume,
+    model: resolved.model,
+    effort: resolved.effort,
+  });
+
+  const patch: Record<string, any> = {
+    status: "running",
+    errorMessage: undefined,
+  };
+  if (session.agentType === "auto") {
+    patch.autoLockedAgentType = resolvedType;
+    patch.autoLockedAgentModel = resolved.model ?? undefined;
+    patch.autoLockedAgentEffort = resolved.effort ?? undefined;
+    patch.autoLockedAgyQuotaGroup = resolved.agyQuotaGroup;
+  }
+  const updatedSession = await updateSession(session.id, patch);
+  eventBus.publish({ type: "session_updated", payload: updatedSession });
+
+  await launchSessionAgentRun({
+    sessionId: session.id,
+    systemMessageId,
+    runnerId,
+    repoPath: session.repoPath,
+    resolved,
+    command,
+    fullPrompt,
+    taskPrompt: prompt,
+    taskCreatedAt: Date.now(),
+    cache: session.cache,
+    tokenUuid: session.tokenUuid,
+    costFirstTriedModels: triedModels,
   });
 
   return true;

@@ -86,6 +86,8 @@ export async function POST(
     once: session.once,
     model: rerunModel,
     freeModelsFirst: session.freeModelsFirst,
+    costFirst: session.costFirst,
+    costFirstRunnerId: session.runnerId,
     previousRun: useSessionAgent ? undefined : {
       agentType: rerunAgentType as ConcreteAgentType,
       model: targetMsg.resolvedModel,

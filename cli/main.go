@@ -45,7 +45,8 @@ Options:
   --confirmation <value>       Resolve a needs-confirmation response: auto, draft, or force
   --agent <type>               auto, antigravity, claude, codex, opencode, pi, or decision (default: auto)
   --attach <file>              Upload a local file and attach it to the message (repeatable, max 50 MB each)
-  --free-first                 New sessions only: prefer OpenCode free models
+  --cost-first                 New sessions only: prefer lowest-cost models from the configured cost ranking
+  --free-first                 [DEPRECATED] New sessions only: prefer OpenCode free models (use --cost-first instead)
   --poll-interval <seconds>    Seconds between status polls (default: 3)
   --timeout <seconds>          Maximum seconds to wait for completion (default: 600)
   --output <format>            Output format: plain, json, or html (default: plain)
@@ -70,7 +71,7 @@ Run cli/arondo-cli <command> --help for command options.`
 type arguments struct {
 	server, token, runnerID, runnerName, repoPath, sessionID, agentType, prompt, output, confirmation, cache string
 	pollInterval, timeout                                                                                    float64
-	noProject, automation, resume, once, freeModelsFirst                                                     bool
+	noProject, automation, resume, once, freeModelsFirst, costFirst                                          bool
 	attachments                                                                                              []string
 	files                                                                                                    []attachedFile
 	displayMessage, agentPrompt, newSessionID, cacheKey                                                      string
@@ -165,7 +166,11 @@ func parseArgs(argv []string, config cliConfig) (arguments, error) {
 		case "--resume":
 			args.resume = true
 			continue
+		case "--cost-first":
+			args.costFirst = true
+			continue
 		case "--free-first":
+			fmt.Fprintln(os.Stderr, "Warning: --free-first is deprecated; use --cost-first instead.")
 			args.freeModelsFirst = true
 			continue
 		}
@@ -248,6 +253,9 @@ func parseArgs(argv []string, config cliConfig) (arguments, error) {
 	}
 	if args.freeModelsFirst && (args.resume || args.sessionID != "") {
 		return arguments{}, errors.New("--free-first can only be used when creating a new session")
+	}
+	if args.costFirst && (args.resume || args.sessionID != "") {
+		return arguments{}, errors.New("--cost-first can only be used when creating a new session")
 	}
 	if args.resume && args.noProject {
 		return arguments{}, errors.New("--resume cannot be used with --no-path")
@@ -382,6 +390,9 @@ func (c *client) createSession(args arguments, force bool) (session, error) {
 	}
 	if args.freeModelsFirst {
 		payload["freeModelsFirst"] = true
+	}
+	if args.costFirst {
+		payload["costFirst"] = true
 	}
 	if args.automation {
 		payload["automation"] = true

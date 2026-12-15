@@ -120,6 +120,26 @@ func TestParseArgsFreeModelsFirst(t *testing.T) {
 	}
 }
 
+func TestParseArgsCostFirst(t *testing.T) {
+	args, err := parseArgs([]string{"--server", "http://localhost", "--client-token", "secret", "--cost-first", "Do work"}, cliConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !args.costFirst {
+		t.Fatalf("expected cost-first to be enabled, got %#v", args)
+	}
+
+	_, err = parseArgs([]string{"--server", "http://localhost", "--client-token", "secret", "--session-id", "s1", "--cost-first", "Do work"}, cliConfig{})
+	if err == nil || err.Error() != "--cost-first can only be used when creating a new session" {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	_, err = parseArgs([]string{"--server", "http://localhost", "--client-token", "secret", "--resume", "--cost-first", "Do work"}, cliConfig{})
+	if err == nil || err.Error() != "--cost-first can only be used when creating a new session" {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestParseArgsNoProject(t *testing.T) {
 	args, err := parseArgs([]string{"--server", "http://localhost", "--client-token", "secret", "--no-path", "Answer this"}, cliConfig{})
 	if err != nil {
