@@ -155,7 +155,7 @@ export async function decideQuotaStep(input: QuotaStepInput): Promise<QuotaDecis
       keysToSend: z.string().optional().describe("Key sequence to send, e.g. '/usage\\n' or 'Enter'"),
       delayMs: z.number().optional(),
       quota: AgyQuotaDetailsSchema.optional(),
-      reason: z.string().max(300),
+      reason: z.string(),
     });
     agentInstructions = [
       "- If usage/quota is not yet shown, send '/usage\\n' on step 1. Do NOT set status='quota_extracted' on step 1 before /usage has been run!",
@@ -173,7 +173,7 @@ export async function decideQuotaStep(input: QuotaStepInput): Promise<QuotaDecis
       keysToSend: z.string().optional().describe("Key sequence to send, e.g. '/status\\n' or '/usage\\n'"),
       delayMs: z.number().optional(),
       quota: ClaudeQuotaDetailsSchema.optional(),
-      reason: z.string().max(300),
+      reason: z.string(),
     });
     agentInstructions = [
       "- If usage/quota is not yet shown, send '/status\\n' or '/usage\\n'.",
@@ -186,7 +186,7 @@ export async function decideQuotaStep(input: QuotaStepInput): Promise<QuotaDecis
       keysToSend: z.string().optional().describe("Key sequence to send, e.g. '/status\\n'"),
       delayMs: z.number().optional(),
       quota: CodexQuotaDetailsSchema.optional(),
-      reason: z.string().max(300),
+      reason: z.string(),
     });
     agentInstructions = [
       "- If status/quota is not yet shown, send '/status\\n'.",
