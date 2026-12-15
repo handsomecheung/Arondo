@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   IconX,
-  IconCornerLeftUp,
   IconFolder,
   IconFile,
   IconCode,
@@ -20,11 +19,10 @@ import {
   isVideoFileName,
   isAudioFileName,
   isPdfFileName,
-  isTextFileName,
   isBinaryNonPreviewFileName,
   getMimeType,
 } from "@/lib/media-types";
-import MiddleTruncatePath from "@/components/MiddleTruncatePath";
+import FileListPanel from "@/components/modals/FileListPanel";
 
 const CHUNK_SIZE = 64 * 1024; // 64KB per chunk
 
@@ -566,49 +564,34 @@ export default function FileBrowserModal({ open, onClose, runnerId, initialPath 
   );
 
   const listPanel = (
-    <div className="fb-list-panel">
-      <div className="fs-current-path fs-current-path-truncated" title={currentPath}>
-        <MiddleTruncatePath path={currentPath} />
-      </div>
-      <div className="fs-list">
-        {parentPath !== null && (
-          <div className="fs-item fs-parent" onClick={() => navigateTo(parentPath)}>
-            <span className="fs-item-icon"><IconCornerLeftUp /></span>
-            <span className="fs-item-name">.. (Go Up)</span>
-          </div>
-        )}
-        {dirLoading ? (
-          <div className="fb-dir-loading">Loading…</div>
-        ) : entries.length === 0 ? (
-          <div className="fb-dir-empty">Empty directory</div>
-        ) : (
-          entries.map((entry) => (
-            <div
-              key={entry.path}
-              className={`fs-item${selectedFile === entry.path ? " active" : ""}${!entry.isDir ? " fb-file-item" : ""}`}
-              onClick={() => entry.isDir ? navigateTo(entry.path) : openFile(entry.path)}
-            >
-              <span className="fs-item-icon">
-                {entry.isDir ? (
-                  <IconFolder />
-                ) : isImageFileName(entry.name) ? (
-                  <IconImage />
-                ) : isVideoFileName(entry.name) ? (
-                  <IconVideo />
-                ) : isPdfFileName(entry.name) ? (
-                  <IconFilePdf />
-                ) : isBinaryNonPreviewFileName(entry.name) ? (
-                  <IconArchive size={16} />
-                ) : (
-                  <IconFile />
-                )}
-              </span>
-              <span className="fs-item-name" title={entry.name}>{entry.name}</span>
-            </div>
-          ))
-        )}
-      </div>
-    </div>
+    <FileListPanel
+      panelClassName="fb-list-panel"
+      currentPath={currentPath}
+      parentPath={parentPath}
+      loading={dirLoading}
+      entries={entries}
+      selectedPath={selectedFile}
+      onGoUp={() => {
+        if (parentPath !== null) navigateTo(parentPath);
+      }}
+      onItemClick={(entry) => entry.isDir ? navigateTo(entry.path) : openFile(entry.path)}
+      itemClassName={(entry) => entry.isDir ? "" : "fb-file-item"}
+      renderIcon={(entry) => entry.isDir ? (
+        <IconFolder />
+      ) : isImageFileName(entry.name) ? (
+        <IconImage />
+      ) : isVideoFileName(entry.name) ? (
+        <IconVideo />
+      ) : isPdfFileName(entry.name) ? (
+        <IconFilePdf />
+      ) : isBinaryNonPreviewFileName(entry.name) ? (
+        <IconArchive size={16} />
+      ) : (
+        <IconFile />
+      )}
+      loadingMessage="Loading…"
+      emptyMessage="Empty directory"
+    />
   );
 
   return (

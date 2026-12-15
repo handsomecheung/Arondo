@@ -2811,19 +2811,38 @@ pre.agent-exec-output {
   max-width: 75%;
 }
 
-/* Fixed-height file selector so the window does not resize with directory contents. */
-.chat-file-selector-modal {
+/* Fixed-height file picker so the window does not resize with directory contents. */
+.file-picker-modal {
   height: min(520px, 80dvh);
 }
 
-.chat-file-selector-modal .modal-body {
+.file-picker-modal .modal-body {
   overflow: hidden;
 }
 
-.chat-file-selector-list {
+.file-picker-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.file-picker-list {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+}
+
+.fs-list-status {
+  padding: 20px 0;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.fs-list-status-empty {
+  color: var(--text-muted);
 }
 
 @media (max-width: 640px) {
@@ -2867,9 +2886,7 @@ pre.agent-exec-output {
 }
 
 .fb-file-loading,
-.fb-file-error,
-.fb-dir-loading,
-.fb-dir-empty {
+.fb-file-error {
   padding: 16px;
   font-size: 13px;
   color: var(--text-secondary);

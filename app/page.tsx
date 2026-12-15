@@ -11,8 +11,7 @@ import ProjectPanel from "@/components/ProjectPanel";
 import SessionView from "@/components/SessionView";
 import { availableAgentItems } from "@/components/AgentDropdownMenu";
 import GenView from "@/components/GenView";
-import FileExplorerModal from "@/components/modals/FileExplorerModal";
-import ChatFileSelectorModal from "@/components/modals/ChatFileSelectorModal";
+import FilePickerModal from "@/components/modals/FilePickerModal";
 import LogConsoleModal from "@/components/modals/LogConsoleModal";
 import ShellTerminalModal from "@/components/modals/ShellTerminalModal";
 import FileBrowserModal from "@/components/modals/FileBrowserModal";
@@ -2058,9 +2057,10 @@ export default function HomePage() {
         )}
       </main>
 
-      <ChatFileSelectorModal
+      <FilePickerModal
         open={chatFsModalOpen}
         onClose={() => setChatFsModalOpen(false)}
+        title="Select File or Directory"
         currentPath={chatFsCurrentPath}
         onChangePath={setChatFsCurrentPath}
         parentPath={chatFsParentPath}
@@ -2069,13 +2069,15 @@ export default function HomePage() {
         onSelect={handleSelectChatFsItem}
       />
 
-      <FileExplorerModal
+      <FilePickerModal
         open={fsModalOpen}
         onClose={() => setFsModalOpen(false)}
+        title="Select Project Directory"
+        mode="directory"
         currentPath={fsCurrentPath}
         onChangePath={setFsCurrentPath}
         parentPath={fsParentPath}
-        directories={fsDirectories}
+        entries={fsDirectories.map((dir) => ({ ...dir, isDir: true }))}
         loading={fsLoading}
         onCreateDirectory={createProjectDirectory}
         onSelect={(path) => {
