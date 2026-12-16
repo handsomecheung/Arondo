@@ -17,12 +17,10 @@ import {
   readOnceCache,
   getPromptHash,
   isOnceCacheKey,
-  getAgentModelsConfig,
   type DetachedAgentKind,
   type MessageFile,
 } from "./store";
 import { getAgent, resolveAgentType, PROMPT_ENV_VAR, type ConcreteAgentType, type ResolvedAgent } from "./agents";
-import { getCostQuotaScope, markCostQuotaScopeExhausted } from "./costModels";
 import { buildCrossAgentContext } from "./autoagent";
 import type { AutoModelEffort } from "./llm/automodel";
 import { buildEffortContext } from "./llm/automodel/context";
@@ -752,20 +750,6 @@ export async function dispatchCostFirstFallback(opts: {
     prompt = (lastUserMsg?.prompt || lastUserMsg?.content)?.trim();
   }
   if (!prompt) return false;
-
-  const agentModels = await getAgentModelsConfig();
-  if (
-    opts.failureKind === "quota_exhausted" &&
-    failedMsg?.resolvedAgentType &&
-    failedMsg?.resolvedModel
-  ) {
-    const scope = getCostQuotaScope(
-      failedMsg.resolvedAgentType as ConcreteAgentType,
-      failedMsg.resolvedModel,
-      agentModels,
-    );
-    markCostQuotaScopeExhausted(runnerId, scope);
-  }
 
   const triedSet = new Set<string>(failedMsg?.costFirstTriedModels ?? []);
   if (failedMsg?.resolvedAgentType && failedMsg?.resolvedModel) {

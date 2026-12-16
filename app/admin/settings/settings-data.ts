@@ -1,4 +1,5 @@
 import type { AgentModelsConfig } from "@/lib/store";
+import type { FreeModelQuotaStatus } from "@/lib/costModels";
 export interface AdminSettingsData {
   runnerDownloadUrl?: string;
   sessionArchiveDays: number;
@@ -12,6 +13,7 @@ export interface AdminSettingsData {
   costModelsLastRefreshedAt?: string;
   costModelsLastRefreshError?: string;
   costModelsGoogleConfigured?: boolean;
+  costModelsFreeQuota?: FreeModelQuotaStatus[];
   webPushContactEmail?: string;
   llmApiKeys?: Record<
     | "ENV_TYPESAFE_API_KEY"

@@ -4,6 +4,7 @@ import {
   clearCostQuotaScopeCache,
   DEFAULT_COST_MODEL_LINES,
   getCostQuotaScope,
+  getCostQuotaScopeStatus,
   isCostQuotaScopeExhausted,
   markCostQuotaScopeExhausted,
   parseCostModelLines,
@@ -52,4 +53,15 @@ test("cost quota scope cache expires after TTL", async () => {
   assert.equal(isCostQuotaScopeExhausted("r2", "opencode:free"), false);
   await new Promise((r) => setTimeout(r, 70));
   assert.equal(isCostQuotaScopeExhausted("r1", "opencode:free"), false);
+});
+
+test("cost quota scope status reports exhaustion reset time", () => {
+  clearCostQuotaScopeCache();
+  const now = Date.now();
+  markCostQuotaScopeExhausted("r1", "opencode:free", 5000);
+  const exhausted = getCostQuotaScopeStatus("r1", "opencode:free", now);
+  assert.equal(exhausted.exhausted, true);
+  assert.ok((exhausted.resetsAt ?? 0) > now);
+  assert.deepEqual(getCostQuotaScopeStatus("r2", "opencode:free", now), { exhausted: false });
+  assert.deepEqual(getCostQuotaScopeStatus("r1", "opencode:free", now + 6000), { exhausted: false });
 });

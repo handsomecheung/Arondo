@@ -14,7 +14,7 @@ Arondo lets you delegate work to an AI agent from a mobile-friendly workspace, r
 
 ### 1. Start a session
 
-Choose a connected Runner, project directory, and AI agent (or **Auto**), then describe your task and send it. The Agent and Model menus display remaining hourly and weekly subscription quotas directly as progress bars. Enable **Cost First** on the New Session page to automatically use the lowest-cost eligible agent/model from the configured cost ranking; the Agent selector is disabled while it is enabled.
+Choose a connected Runner, project directory, and AI agent (or **Auto**), then describe your task and send it. The Agent and Model menus display remaining hourly and weekly subscription quotas directly as progress bars. Enable **Cost First** on the New Session page to automatically use the lowest-cost eligible agent/model from the configured cost ranking; the Agent selector is disabled while it is enabled. The **Cost-First Model Ranking** section in Admin Settings shows each OpenCode Runner's free-model quota status when free models are included.
 
 <img src="public/readme/basic-usage/01-create-session.jpg" alt="Creating a new session by choosing a runner, project, and agent, then entering a task" width="360">
 

@@ -1,7 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { DEFAULT_COST_MODEL_LINES, validateCostModelLines } from "@/lib/costModels";
+import {
+  DEFAULT_COST_MODEL_LINES,
+  parseCostModelLines,
+  validateCostModelLines,
+  type FreeModelQuotaStatus,
+} from "@/lib/costModels";
 import styles from "@/components/admin/SettingsForm.module.css";
 
 interface CostModelsSectionProps {
@@ -10,6 +15,7 @@ interface CostModelsSectionProps {
   initialLastRefreshedAt?: string;
   initialLastRefreshError?: string;
   googleConfigured: boolean;
+  initialFreeModelQuota?: FreeModelQuotaStatus[];
 }
 
 export default function CostModelsSection({
@@ -18,11 +24,13 @@ export default function CostModelsSection({
   initialLastRefreshedAt,
   initialLastRefreshError,
   googleConfigured,
+  initialFreeModelQuota = [],
 }: CostModelsSectionProps) {
   const [text, setText] = useState(() => initialLines.join("\n"));
   const [autoRefresh, setAutoRefresh] = useState(initialAutoRefresh);
   const [manuallyEdited, setManuallyEdited] = useState(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState(initialLastRefreshedAt);
+  const [freeModelQuota, setFreeModelQuota] = useState(initialFreeModelQuota);
   const [refreshError, setRefreshError] = useState(initialLastRefreshError ?? "");
   const [saveError, setSaveError] = useState("");
   const [saveMessage, setSaveMessage] = useState("");
@@ -64,6 +72,9 @@ export default function CostModelsSection({
         return;
       }
       setAutoRefresh(Boolean(data.costModelsAutoRefresh));
+      if (Array.isArray(data.costModelsFreeQuota)) {
+        setFreeModelQuota(data.costModelsFreeQuota);
+      }
       setManuallyEdited(false);
       setSaveMessage(
         nextAutoRefresh
@@ -93,6 +104,9 @@ export default function CostModelsSection({
         setAutoRefresh(!checked);
         setSaveError(data.error || "Failed to update auto-refresh setting");
         return;
+      }
+      if (Array.isArray(data.costModelsFreeQuota)) {
+        setFreeModelQuota(data.costModelsFreeQuota);
       }
       setSaveMessage(checked ? "Daily auto-refresh enabled." : "Daily auto-refresh stopped.");
     } catch (err) {
@@ -139,6 +153,10 @@ export default function CostModelsSection({
     opacity: disabled ? 0.5 : 1,
   });
 
+  const hasFreeModels = parseCostModelLines(
+    text.split("\n").map((line) => line.trim()).filter(Boolean),
+  ).some((entry) => entry.cost === 0);
+
   const primaryButtonStyle = (disabled: boolean) => ({
     padding: "9px 18px",
     fontSize: 13,
@@ -162,7 +180,7 @@ export default function CostModelsSection({
         gap: 12,
       }}
     >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "stretch", gap: 8 }}>
         <div>
           <h3 style={{ fontSize: 15, fontWeight: 600, margin: 0, color: "var(--text-primary)" }}>
             Cost-First Model Ranking (--cost-first)
@@ -172,24 +190,78 @@ export default function CostModelsSection({
             <code>GOOGLE_GENERATIVE_AI_API_KEY</code> (Gemini API Key) to be configured; otherwise, only manual editing is available. Editing manually turns off daily auto-refresh.
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button
-            type="button"
-            style={secondaryButtonStyle(saving || refreshing)}
-            onClick={() => handleTextChange(DEFAULT_COST_MODEL_LINES.join("\n"))}
-            disabled={saving || refreshing}
-          >
-            Reset Defaults
-          </button>
-          <button
-            type="button"
-            style={secondaryButtonStyle(!googleConfigured || refreshing || saving)}
-            onClick={handleRefreshNow}
-            disabled={!googleConfigured || refreshing || saving}
-            title={googleConfigured ? "Refresh pricing via Gemini (5-minute cooldown)" : "Configure GOOGLE_GENERATIVE_AI_API_KEY in Automodel settings"}
-          >
-            {refreshing ? "Refreshing…" : "Refresh Now"}
-          </button>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "flex-start",
+            gap: 8,
+            maxWidth: "100%",
+          }}
+        >
+          {hasFreeModels && freeModelQuota.length > 0 && (
+            <div
+              role="status"
+              aria-live="polite"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "flex-start",
+                flexWrap: "wrap",
+                gap: 8,
+                fontSize: 13,
+                color: "var(--text-primary)",
+              }}
+            >
+              <span style={{ fontWeight: 600 }}>Free models quota:</span>
+              {freeModelQuota.map((runner) => (
+                <span
+                  key={runner.runnerId}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "2px 8px",
+                    borderRadius: 999,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg-elevated)",
+                    fontSize: 12,
+                    color: runner.exhausted
+                      ? "var(--danger, #f87171)"
+                      : "var(--success, #4ade80)",
+                  }}
+                >
+                  <span>{runner.runnerName}</span>
+                  <span>
+                    {runner.exhausted
+                      ? runner.resetsAt
+                        ? `exhausted until ${new Date(runner.resetsAt).toLocaleString()}`
+                        : "exhausted"
+                      : "available"}
+                  </span>
+                </span>
+              ))}
+            </div>
+          )}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-start" }}>
+            <button
+              type="button"
+              style={secondaryButtonStyle(saving || refreshing)}
+              onClick={() => handleTextChange(DEFAULT_COST_MODEL_LINES.join("\n"))}
+              disabled={saving || refreshing}
+            >
+              Reset Defaults
+            </button>
+            <button
+              type="button"
+              style={secondaryButtonStyle(!googleConfigured || refreshing || saving)}
+              onClick={handleRefreshNow}
+              disabled={!googleConfigured || refreshing || saving}
+              title={googleConfigured ? "Refresh pricing via Gemini (5-minute cooldown)" : "Configure GOOGLE_GENERATIVE_AI_API_KEY in Automodel settings"}
+            >
+              {refreshing ? "Refreshing…" : "Refresh Now"}
+            </button>
+          </div>
         </div>
       </div>
 

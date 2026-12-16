@@ -43,6 +43,7 @@ export default function SettingsPage() {
         initialLastRefreshedAt={settingsData?.costModelsLastRefreshedAt}
         initialLastRefreshError={settingsData?.costModelsLastRefreshError}
         googleConfigured={Boolean(settingsData?.costModelsGoogleConfigured)}
+        initialFreeModelQuota={settingsData?.costModelsFreeQuota ?? []}
       />
     </>
   );

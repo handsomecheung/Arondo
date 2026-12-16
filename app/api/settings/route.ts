@@ -3,8 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { getArondoToken, getRoleByToken, isValidToken } from "@/lib/auth";
 import { updateAppSettings, getAppSettings, getSessionArchiveDays, getAutomationSessionRetentionHours, getShowHiddenFiles, getEnableAutomodel, getAgentModelsConfig, type AgentModelsConfig } from "@/lib/store";
 import { isAutoAgentExcludable, DEFAULT_AGENT_MODELS } from "@/lib/agentModels";
-import { DEFAULT_COST_MODEL_LINES, validateCostModelLines } from "@/lib/costModels";
+import { DEFAULT_COST_MODEL_LINES, getCostQuotaScopeStatus, validateCostModelLines, type FreeModelQuotaStatus } from "@/lib/costModels";
 import { isGoogleCostRefreshConfigured } from "@/lib/costModelsRefresh";
+import { runnerManager } from "@/lib/runner-manager";
 import {
   getLlmApiKeyStatus,
   LLM_API_KEY_DEFAULTS,
@@ -14,6 +15,25 @@ import {
 import { getWebPushContactEmail, updateWebPushContactEmail } from "@/lib/web-push-server";
 import { DEFAULT_RUNNER_DOWNLOAD_URL, getRunnerDownloadUrlError } from "@/lib/runner-update-settings";
 import { SERVER_VERSION } from "@/lib/version";
+
+async function getFreeModelQuotaStatus(): Promise<FreeModelQuotaStatus[]> {
+  const runners = await runnerManager.getAllKnownRunners();
+  return runners
+    .filter(
+      (runner) =>
+        (runner.agents ?? []).includes("opencode")
+        || (runner.quotaAgents ?? []).some((agent) => agent.Type === "opencode"),
+    )
+    .map((runner) => {
+      const status = getCostQuotaScopeStatus(runner.id, "opencode:free");
+      return {
+        runnerId: runner.id,
+        runnerName: runner.name,
+        connected: Boolean(runner.connected),
+        ...status,
+      };
+    });
+}
 
 export async function GET(request: NextRequest) {
   const token = getArondoToken(request);
@@ -30,6 +50,7 @@ export async function GET(request: NextRequest) {
   const webPushContactEmail = await getWebPushContactEmail();
   const appSettings = await getAppSettings();
   const llmApiKeys = getLlmApiKeyStatus(appSettings.llmApiKeys ?? {});
+  const costModelsFreeQuota = await getFreeModelQuotaStatus();
 
   return NextResponse.json({
     sessionArchiveDays,
@@ -47,6 +68,7 @@ export async function GET(request: NextRequest) {
     costModelsLastRefreshedAt: appSettings.costModelsLastRefreshedAt,
     costModelsLastRefreshError: appSettings.costModelsLastRefreshError,
     costModelsGoogleConfigured: isGoogleCostRefreshConfigured(),
+    costModelsFreeQuota,
   });
 }
 
@@ -271,6 +293,7 @@ export async function POST(request: NextRequest) {
 
   const updated = await updateAppSettings(patch);
   const status = getLlmApiKeyStatus(updated.llmApiKeys ?? {});
+  const costModelsFreeQuota = await getFreeModelQuotaStatus();
   return NextResponse.json({
     ...updated,
     runnerDownloadUrl: updated.runnerDownloadUrl ?? DEFAULT_RUNNER_DOWNLOAD_URL,
@@ -282,6 +305,7 @@ export async function POST(request: NextRequest) {
     costModelsLastRefreshedAt: updated.costModelsLastRefreshedAt,
     costModelsLastRefreshError: updated.costModelsLastRefreshError,
     costModelsGoogleConfigured: isGoogleCostRefreshConfigured(),
+    costModelsFreeQuota,
     webPushContactEmail: nextContactEmail,
   });
 }

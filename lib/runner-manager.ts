@@ -17,7 +17,10 @@ import {
   getPromptHash,
   isOnceCacheKey,
   deriveSessionCompletion,
+  getAgentModelsConfig,
 } from "./store";
+import { getCostQuotaScope, markCostQuotaScopeExhausted } from "./costModels";
+import type { ConcreteAgentType } from "./agents";
 import {
   getAgySessionId,
   saveAgySessionId,
@@ -1912,6 +1915,8 @@ class RunnerManager {
     const messages = await getMessages(ctx.sessionId);
     const systemMsg = messages.find((m) => m.id === ctx.messageId);
     const resolvedAgentType = systemMsg?.resolvedAgentType || session?.agentType;
+    const resolvedModel = systemMsg?.resolvedModel
+      || (resolvedAgentType === session?.agentType ? session?.model : undefined);
 
     if (resolvedAgentType === "antigravity") {
       try {
@@ -2022,6 +2027,15 @@ class RunnerManager {
     }
 
     const quotaExhausted = failureKind === "quota_exhausted";
+    if (quotaExhausted && resolvedAgentType && resolvedModel && ctx.type === "agent") {
+      const agentModels = await getAgentModelsConfig();
+      const scope = getCostQuotaScope(
+        resolvedAgentType as ConcreteAgentType,
+        resolvedModel,
+        agentModels,
+      );
+      markCostQuotaScopeExhausted(ctx.runnerId, scope);
+    }
     const usedCostFirst = Boolean(systemMsg?.usedCostFirst ?? ctx.usedCostFirst);
     if (
       !success &&

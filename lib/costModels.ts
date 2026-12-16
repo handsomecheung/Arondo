@@ -46,7 +46,19 @@ export const DEFAULT_COST_MODEL_LINES: string[] = [
 ];
 
 const COST_FIRST_QUOTA_CACHE_TTL_MS = 30 * 60 * 1000;
-const exhaustedScopeCache = new Map<string, number>();
+
+type ProcessWithCostQuotaCache = typeof process & {
+  __arondoCostQuotaScopeCache?: Map<string, number>;
+};
+
+// Use `process` so server.ts and Turbopack API routes share the cache.
+function getExhaustedScopeCache(): Map<string, number> {
+  const proc = process as ProcessWithCostQuotaCache;
+  if (!proc.__arondoCostQuotaScopeCache) {
+    proc.__arondoCostQuotaScopeCache = new Map();
+  }
+  return proc.__arondoCostQuotaScopeCache;
+}
 
 export function getCostQuotaScope(
   agentType: ConcreteAgentType,
@@ -76,25 +88,45 @@ export function markCostQuotaScopeExhausted(
   ttlMs = COST_FIRST_QUOTA_CACHE_TTL_MS,
 ): void {
   const key = `${runnerId || "global"}:${scope}`;
-  exhaustedScopeCache.set(key, Date.now() + ttlMs);
+  getExhaustedScopeCache().set(key, Date.now() + ttlMs);
+}
+
+export interface CostQuotaScopeStatus {
+  exhausted: boolean;
+  resetsAt?: number;
+}
+
+export interface FreeModelQuotaStatus extends CostQuotaScopeStatus {
+  runnerId: string;
+  runnerName: string;
+  connected: boolean;
+}
+
+export function getCostQuotaScopeStatus(
+  runnerId: string | undefined,
+  scope: string,
+  now = Date.now(),
+): CostQuotaScopeStatus {
+  const cache = getExhaustedScopeCache();
+  const key = `${runnerId || "global"}:${scope}`;
+  const expiresAt = cache.get(key);
+  if (expiresAt === undefined) return { exhausted: false };
+  if (now >= expiresAt) {
+    cache.delete(key);
+    return { exhausted: false };
+  }
+  return { exhausted: true, resetsAt: expiresAt };
 }
 
 export function isCostQuotaScopeExhausted(
   runnerId: string | undefined,
   scope: string,
 ): boolean {
-  const key = `${runnerId || "global"}:${scope}`;
-  const expiresAt = exhaustedScopeCache.get(key);
-  if (expiresAt === undefined) return false;
-  if (Date.now() >= expiresAt) {
-    exhaustedScopeCache.delete(key);
-    return false;
-  }
-  return true;
+  return getCostQuotaScopeStatus(runnerId, scope).exhausted;
 }
 
 export function clearCostQuotaScopeCache(): void {
-  exhaustedScopeCache.clear();
+  getExhaustedScopeCache().clear();
 }
 
 export function parseCostModelLine(
