@@ -90,6 +90,7 @@ export default function HomePage() {
   const [showCommandMenu, setShowCommandMenu] = useState(false);
   const [repoPath, setRepoPath] = useState("");
   const [agentType, setAgentType] = useState("auto");
+  const [costFirst, setCostFirst] = useState(false);
   const [runnerId, setRunnerId] = useState("");
   const [runners, setRunners] = useState<Runner[]>([]);
   const [isNewSession, setIsNewSession] = useState(false);
@@ -1143,6 +1144,7 @@ export default function HomePage() {
     isSessionPathMissing,
     selectedModel,
     onClearSelectedModel: () => setSelectedModel(""),
+    costFirst,
     hasAvailableAgents,
   });
 
@@ -1230,12 +1232,23 @@ export default function HomePage() {
     setMenuOpen(false);
   };
 
+  const handleSetCostFirst = (value: boolean) => {
+    setCostFirst(value);
+    if (value) {
+      setAgentType("auto");
+      setSelectedModel("");
+      setAgentDropdownOpen(false);
+      setModelDropdownOpen(false);
+    }
+  };
+
   const handleNewSession = () => {
     setGenView(false);
     setSelectedSessionId(null);
     setSelectedProjectId(null);
     setIsNewSession(true);
     setIsNewDraft(false);
+    setCostFirst(false);
     setSelectedModel("");
     setDraftTrigger("codebaseReady");
     setDraftAt(null);
@@ -1936,6 +1949,7 @@ export default function HomePage() {
             runnerAgents={runnerAgents}
             runnerId={runnerId}
             agentType={agentType}
+            costFirst={costFirst}
             repoPath={repoPath}
             prompt={prompt}
             isAgentRunning={isAgentRunning}
@@ -1982,6 +1996,7 @@ export default function HomePage() {
               setAgentType(type);
               setSelectedModel("");
             }}
+            onSetCostFirst={handleSetCostFirst}
             onSetIsNewDraft={setIsNewDraft}
             onSetDraftTrigger={setDraftTrigger}
             onSetDraftAt={setDraftAt}

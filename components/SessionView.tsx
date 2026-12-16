@@ -45,6 +45,7 @@ interface SessionViewProps {
   runnerAgents: string[] | undefined;
   runnerId: string;
   agentType: string;
+  costFirst: boolean;
   repoPath: string;
   prompt: string;
   isAgentRunning: boolean;
@@ -88,6 +89,7 @@ interface SessionViewProps {
   onSetRunnerId: (id: string) => void;
   onSetRepoPath: (path: string) => void;
   onSetAgentType: (type: string) => void;
+  onSetCostFirst: (v: boolean) => void;
   onSetIsNewDraft: (v: boolean) => void;
   onSetDraftTrigger: (v: "manual" | "codebaseReady" | "at") => void;
   onSetDraftAt: (v: number | null) => void;
@@ -151,6 +153,7 @@ export default function SessionView({
   projects,
   runnerId,
   agentType,
+  costFirst,
   runnerAgents,
   repoPath,
   prompt,
@@ -195,6 +198,7 @@ export default function SessionView({
   onSetRunnerId,
   onSetRepoPath,
   onSetAgentType,
+  onSetCostFirst,
   onSetIsNewDraft,
   onSetDraftTrigger,
   onSetDraftAt,
@@ -1445,6 +1449,21 @@ export default function SessionView({
 
             <p className="project-optional-hint">Choose a Project only when the agent needs to modify local code.</p>
 
+            <label
+              className="todo-message-switch"
+              htmlFor="cost-first-toggle"
+              title="Prefer the lowest-cost eligible agent/model from the configured cost ranking. Agent selection is disabled while enabled."
+            >
+              <span>Cost First</span>
+              <input
+                id="cost-first-toggle"
+                type="checkbox"
+                checked={costFirst}
+                onChange={(e) => onSetCostFirst(e.target.checked)}
+              />
+              <span className="todo-message-switch-track" aria-hidden="true" />
+            </label>
+
             <div className="input-meta-row agent-meta-row">
               <span className="input-label input-meta-row-label">Agent:</span>
               <div
@@ -1455,15 +1474,16 @@ export default function SessionView({
                   type="button"
                   className="custom-dropdown-trigger"
                   onClick={() =>
-                    onSetAgentDropdownOpen(hasAvailableAgents && !agentDropdownOpen)
+                    onSetAgentDropdownOpen(hasAvailableAgents && !costFirst && !agentDropdownOpen)
                   }
                   style={{
                     ...((isNewSession || isNewDraft) && !agentType
                       ? { borderColor: "var(--error)" }
                       : {}),
                   }}
-                  disabled={!hasAvailableAgents}
+                  disabled={!hasAvailableAgents || costFirst}
                   aria-describedby={!hasConnectedRunners ? "runner-connection-advice" : !hasAvailableAgents ? "agent-install-advice" : undefined}
+                  title={costFirst ? "Agent selection is disabled while Cost First is enabled." : undefined}
                   id="agent-select-trigger"
                 >
                   <span>{hasAvailableAgents ? agentTypeLabel(agentType) : "No agents available"}</span>
@@ -1471,7 +1491,7 @@ export default function SessionView({
                     className={`arrow-icon ${agentDropdownOpen ? "open" : ""}`}
                   />
                 </button>
-                {hasAvailableAgents && agentDropdownOpen && (
+                {hasAvailableAgents && !costFirst && agentDropdownOpen && (
                   <AgentDropdownMenu
                     runnerId={runnerId}
                     agentType={agentType}

@@ -52,6 +52,7 @@ interface UseSessionSubmitParams {
   isSessionPathMissing?: boolean;
   selectedModel?: string;
   onClearSelectedModel?: () => void;
+  costFirst?: boolean;
 }
 
 export function useSessionSubmit({
@@ -98,6 +99,7 @@ export function useSessionSubmit({
   isSessionPathMissing,
   selectedModel,
   onClearSelectedModel,
+  costFirst,
 }: UseSessionSubmitParams) {
   const { check: checkCompleteness, isChecking, needsConfirmation: incompleteMessage, resolve: resolveCompleteness } = useMessageCompletenessCheck(
     `${isNewSession}:${isNewDraft}:${selectedSessionId}:${runnerId}:${repoPath}`, prompt,
@@ -116,6 +118,7 @@ export function useSessionSubmit({
     repoPath: string;
     agentType: string;
     model?: string;
+    costFirst?: boolean;
     runnerId: string;
     reason: { dirty: boolean; busy: boolean; queued?: boolean };
     existingSessionId?: string;
@@ -530,6 +533,7 @@ export function useSessionSubmit({
       agentType: pendingAgentType,
       runnerId: pendingRunnerId,
       ...(pendingConfirmation.model ? { model: pendingConfirmation.model } : {}),
+      ...(pendingConfirmation.costFirst ? { costFirst: true } : {}),
       ...(pendingConfirmation.files ? { files: pendingConfirmation.files } : {}),
     };
     if (choice === "force") body.force = true;
@@ -710,6 +714,7 @@ export function useSessionSubmit({
             agentType,
             runnerId,
             ...(selectedModel ? { model: selectedModel } : {}),
+            ...(costFirst ? { costFirst: true } : {}),
             ...(uploadedFiles.length > 0 ? { files: uploadedFiles } : {}),
             ...(isNewDraft
               ? { isDraft: true, draftTrigger, ...(draftTrigger === "at" ? { draftAt } : {}) }
@@ -722,7 +727,7 @@ export function useSessionSubmit({
         });
         if (res.status === 409) {
           const data = await res.json();
-          setPendingConfirmation({ id: targetSessionId, rawText: trimmed, displayMessage, agentPrompt, repoPath: trimmedRepoPath, agentType, runnerId, model: selectedModel, reason: data.reason, files: uploadedFiles.length > 0 ? uploadedFiles : undefined });
+          setPendingConfirmation({ id: targetSessionId, rawText: trimmed, displayMessage, agentPrompt, repoPath: trimmedRepoPath, agentType, runnerId, model: selectedModel, costFirst, reason: data.reason, files: uploadedFiles.length > 0 ? uploadedFiles : undefined });
           return;
         }
         if (!res.ok) {
@@ -830,7 +835,7 @@ export function useSessionSubmit({
     } finally {
       setIsSubmitting(false);
     }
-  }, [checkCompleteness, isChecking, hasAvailableAgents, isSubmitting, prompt, repoPath, agentType, runnerId, selectedModel, isNewSession, isNewDraft, pendingFiles, setPendingFiles, uploadPendingFile, draftTrigger, draftAt, sendScheduledAt, setSendScheduledAt, pendingSendTrigger, setPendingSendTrigger, selectedSessionId, selectedSession, loadProjects, setTaskQueue, setApiError, setToast, handleNewSessionCommand, handleRenameSessionCommand, sendAgentMessage, handleScriptCommand, agentCommands, finalizeNewSession, isSendingPromptRef, setPrompt, textareaRef]);
+  }, [checkCompleteness, isChecking, hasAvailableAgents, isSubmitting, prompt, repoPath, agentType, runnerId, selectedModel, costFirst, isNewSession, isNewDraft, pendingFiles, setPendingFiles, uploadPendingFile, draftTrigger, draftAt, sendScheduledAt, setSendScheduledAt, pendingSendTrigger, setPendingSendTrigger, selectedSessionId, selectedSession, loadProjects, setTaskQueue, setApiError, setToast, handleNewSessionCommand, handleRenameSessionCommand, sendAgentMessage, handleScriptCommand, agentCommands, finalizeNewSession, isSendingPromptRef, setPrompt, textareaRef]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
