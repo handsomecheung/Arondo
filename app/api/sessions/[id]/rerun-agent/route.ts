@@ -85,7 +85,6 @@ export async function POST(
     automodelLog: (text) => appendAutomodelLog(id, systemMessageId, text),
     once: session.once,
     model: rerunModel,
-    freeModelsFirst: session.freeModelsFirst,
     costFirst: session.costFirst,
     costFirstRunnerId: session.runnerId,
     previousRun: useSessionAgent ? undefined : {
@@ -134,7 +133,6 @@ export async function POST(
     resolvedModel: resolved.model,
     resolvedEffort: resolved.effort,
     resolvedAgyQuotaGroup: resolved.agyQuotaGroup,
-    usedFreeModelsFirst: resolved.usedFreeModelsFirst ? true : undefined,
     prompt: fullPrompt,
     tokenUuid,
   });
@@ -150,7 +148,6 @@ export async function POST(
     type: "agent",
     createdAt: Date.now(),
     agentType: resolvedType,
-    usedFreeModelsFirst: resolved.usedFreeModelsFirst ? true : undefined,
     command,
     prompt,
     tokenUuid,

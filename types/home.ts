@@ -30,7 +30,6 @@ export interface Session {
   pendingTodoTrigger?: TodoTriggerKind;
   tokenUuid?: string;
   model?: string;
-  freeModelsFirst?: boolean;
   once?: boolean;
   noProject?: boolean;
   automation?: boolean;
@@ -67,7 +66,6 @@ export interface Message {
   resolvedAgentType?: string;
   resolvedModel?: string;
   resolvedEffort?: AutoModelEffort;
-  usedFreeModelsFirst?: boolean;
   prompt?: string;
   createdAt: string;
   todoStatus?: "pending" | "triggered" | "done" | "failed" | "cancelled" | "expired";

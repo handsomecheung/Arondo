@@ -4,7 +4,7 @@ import { ClaudeCodeAgent } from "./claude";
 import { CodexAgent } from "./codex";
 import { OpencodeAgent } from "./opencode";
 import { PiAgent } from "./pi";
-import { getAgyQuotaGroupForModel, getConfiguredDefaultModel, getModelOptionsForAgent, isAgentQuotaExhausted, isModelAvailableForAgent, isOpencodeGoModel, selectAgent, selectCostFirstAgent, selectFreeOpencodeAgent, type AgyQuotaGroup, type OpencodeQuotaRef } from "../autoagent";
+import { getAgyQuotaGroupForModel, getConfiguredDefaultModel, getModelOptionsForAgent, isAgentQuotaExhausted, isModelAvailableForAgent, isOpencodeGoModel, selectAgent, selectCostFirstAgent, type AgyQuotaGroup, type OpencodeQuotaRef } from "../autoagent";
 import type { AgentModelsConfig } from "../agentModels";
 import { routeModel, type AutoModelEffort, type AutoModelOption } from "../llm/automodel";
 import { getAgentModelsConfig } from "../store";
@@ -54,7 +54,6 @@ export interface ResolvedAgent {
   effort?: AutoModelEffort;
   modelOptions?: AutoModelOption[];
   agyQuotaGroup?: AgyQuotaGroup;
-  usedFreeModelsFirst?: boolean;
   usedCostFirst?: boolean;
 }
 
@@ -68,7 +67,6 @@ interface ResolveAgentOptions {
   model?: string;
   previousRun?: Pick<ResolvedAgent, "agentType" | "model" | "effort">;
   context?: string;
-  freeModelsFirst?: boolean;
   costFirst?: boolean;
   costFirstRunnerId?: string;
   costFirstExcludeModels?: Set<string>;
@@ -117,27 +115,6 @@ export async function resolveAgentType(
       return { ...costSelected, usedCostFirst: true };
     }
     await options.autoagentLog?.("[autoagent] Cost-first list empty or no eligible candidate. Falling back to normal selection.\n");
-  }
-  const freeModelsFirstEligible = agentType === "auto" || agentType === "opencode";
-  if (freeModelsFirstEligible && options.freeModelsFirst) {
-    const freeSelected = await selectFreeOpencodeAgent(
-      runnerAgentBinaries,
-      agentModels,
-      options.opencodeQuotaRef,
-    );
-    if (freeSelected) {
-      await options.autoagentLog?.([
-        "## Free models first",
-        JSON.stringify({
-          model: freeSelected.model,
-          modelOptions: freeSelected.modelOptions?.map((option) => option.model),
-        }, null, 2),
-        "",
-      ].join("\n"));
-      const routedFree = await routeSelectedAgent(freeSelected, options, agentType === "auto" ? !options.once : true, agentModels);
-      return { ...routedFree, usedFreeModelsFirst: true };
-    }
-    await options.autoagentLog?.(`[autoagent] Free models first unavailable (opencode installed: ${runnerAgentBinaries.includes("opencode")}). Falling back to normal selection.\n`);
   }
   if (agentType !== "auto") {
     const concrete = agentType as ConcreteAgentType;

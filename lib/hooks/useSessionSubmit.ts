@@ -52,7 +52,6 @@ interface UseSessionSubmitParams {
   isSessionPathMissing?: boolean;
   selectedModel?: string;
   onClearSelectedModel?: () => void;
-  freeModelsFirst?: boolean;
 }
 
 export function useSessionSubmit({
@@ -99,7 +98,6 @@ export function useSessionSubmit({
   isSessionPathMissing,
   selectedModel,
   onClearSelectedModel,
-  freeModelsFirst,
 }: UseSessionSubmitParams) {
   const { check: checkCompleteness, isChecking, needsConfirmation: incompleteMessage, resolve: resolveCompleteness } = useMessageCompletenessCheck(
     `${isNewSession}:${isNewDraft}:${selectedSessionId}:${runnerId}:${repoPath}`, prompt,
@@ -203,7 +201,6 @@ export function useSessionSubmit({
         repoPath: sessionRepoPath,
         agentType: sessionAgentType,
         runnerId: sessionRunnerId,
-        ...(selectedSession.freeModelsFirst ? { freeModelsFirst: true } : {}),
         ...(sessionName ? { name: sessionName } : {}),
       }),
     });
@@ -532,7 +529,6 @@ export function useSessionSubmit({
       repoPath: pendingRepoPath,
       agentType: pendingAgentType,
       runnerId: pendingRunnerId,
-      freeModelsFirst: !!freeModelsFirst,
       ...(pendingConfirmation.model ? { model: pendingConfirmation.model } : {}),
       ...(pendingConfirmation.files ? { files: pendingConfirmation.files } : {}),
     };
@@ -564,7 +560,7 @@ export function useSessionSubmit({
       if (textareaRef.current) requestAnimationFrame(() => { if (textareaRef.current) autoResizeTextarea(textareaRef.current); });
       setApiError({ title: "Send Error", message: (err?.message ? `${err.message}. ` : "") + "Failed to create session. Your input has been restored." });
     }
-  }, [hasAvailableAgents, pendingConfirmation, finalizeNewSession, freeModelsFirst, setApiError, setTaskQueue, setToast, isSendingPromptRef, setPrompt, textareaRef]);
+  }, [hasAvailableAgents, pendingConfirmation, finalizeNewSession, setApiError, setTaskQueue, setToast, isSendingPromptRef, setPrompt, textareaRef]);
 
   const cancelPendingConfirmation = useCallback(() => {
     if (!pendingConfirmation) return;
@@ -713,7 +709,6 @@ export function useSessionSubmit({
             ...(trimmedRepoPath ? { repoPath: trimmedRepoPath } : { noProject: true }),
             agentType,
             runnerId,
-            freeModelsFirst: !!freeModelsFirst,
             ...(selectedModel ? { model: selectedModel } : {}),
             ...(uploadedFiles.length > 0 ? { files: uploadedFiles } : {}),
             ...(isNewDraft
@@ -835,7 +830,7 @@ export function useSessionSubmit({
     } finally {
       setIsSubmitting(false);
     }
-  }, [checkCompleteness, isChecking, hasAvailableAgents, isSubmitting, prompt, repoPath, agentType, runnerId, selectedModel, freeModelsFirst, isNewSession, isNewDraft, pendingFiles, setPendingFiles, uploadPendingFile, draftTrigger, draftAt, sendScheduledAt, setSendScheduledAt, pendingSendTrigger, setPendingSendTrigger, selectedSessionId, selectedSession, loadProjects, setTaskQueue, setApiError, setToast, handleNewSessionCommand, handleRenameSessionCommand, sendAgentMessage, handleScriptCommand, agentCommands, finalizeNewSession, isSendingPromptRef, setPrompt, textareaRef]);
+  }, [checkCompleteness, isChecking, hasAvailableAgents, isSubmitting, prompt, repoPath, agentType, runnerId, selectedModel, isNewSession, isNewDraft, pendingFiles, setPendingFiles, uploadPendingFile, draftTrigger, draftAt, sendScheduledAt, setSendScheduledAt, pendingSendTrigger, setPendingSendTrigger, selectedSessionId, selectedSession, loadProjects, setTaskQueue, setApiError, setToast, handleNewSessionCommand, handleRenameSessionCommand, sendAgentMessage, handleScriptCommand, agentCommands, finalizeNewSession, isSendingPromptRef, setPrompt, textareaRef]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;

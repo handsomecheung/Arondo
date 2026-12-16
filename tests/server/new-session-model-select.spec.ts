@@ -55,18 +55,10 @@ test.describe('New Session Model Select UI & Logic', () => {
 
     // 4. Auto & OpenCode
     expect(result.auto.hasModelRow).toBe(false);
-    expect(result.auto.hasFreeModelsSwitch).toBe(true);
-    expect(result.auto.hidesSwitchWithoutOpencode).toBe(true);
-    expect(result.auto.hidesSwitchForExistingSession).toBe(true);
-    expect(result.claude.hasFreeModelsSwitch).toBe(false);
-    expect(result.codex.hasFreeModelsSwitch).toBe(false);
     expect(result.opencode.hasModelRow).toBe(true);
     expect(result.opencode.hasFreeGroup).toBe(true);
     expect(result.opencode.hasRestrictedContributor).toBe(false);
     expect(result.opencode.hasBigPickle).toBe(true);
-    expect(result.opencode.hasFreeModelsSwitch).toBe(true);
-    expect(result.opencode.hidesModelRowWhenFree).toBe(true);
-    expect(result.opencode.keepsFreeModelsSwitch).toBe(true);
 
     // 5. Effort row under Model
     expect(result.effort.claude).toEqual([

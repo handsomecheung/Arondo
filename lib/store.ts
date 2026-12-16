@@ -127,9 +127,6 @@ export interface Session {
   autoLockedAgentEffort?: string;
   autoLockedAgyQuotaGroup?: "gemini" | "other";
   model?: string;
-  // Prefer OpenCode's free models in Auto Mode, falling back to normal selection
-  // when OpenCode is unavailable or has no eligible free models.
-  freeModelsFirst?: boolean;
   // Prefer the lowest-cost eligible model from the configured cost-ordered list.
   costFirst?: boolean;
   tokenUuid?: string;
@@ -196,7 +193,6 @@ export interface Message {
   resolvedModel?: string;
   resolvedEffort?: AutoModelEffort;
   resolvedAgyQuotaGroup?: "gemini" | "other";
-  usedFreeModelsFirst?: boolean;
   usedCostFirst?: boolean;
   costFirstTriedModels?: string[];
   prompt?: string;

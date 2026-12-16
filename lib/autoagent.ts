@@ -12,7 +12,6 @@ import {
   parseCostModelLines,
 } from "./costModels";
 import {
-  getOpencodeModelGroups,
   parseOpencodeModelLine,
   parseOpencodeModelList,
   type AutoAgentExcludable,
@@ -433,51 +432,6 @@ export function getAgyQuotaGroupForModel(model?: string, configs?: AgentModelsCo
   if (lower.includes("gemini") || lower.includes("neon") || lower.includes("carbon") || lower.includes("hydrogen") || lower.includes("orchestrator")) return "gemini";
   if (lower.includes("gpt-oss") || lower.includes("claude") || lower.includes("opus") || lower.includes("sonnet")) return "other";
   return "gemini";
-}
-
-/**
- * Free OpenCode models exclude Go-only entries unless the runner has a Go plan.
- * The Free group preserves configured order, so the first entry is the default.
- */
-export function getFreeOpencodeModelOptions(
-  agentModels: AgentModelsConfig,
-  hasGoSubscription: boolean,
-): AutoModelOption[] {
-  const groups = getOpencodeModelGroups(agentModels.opencode, { freeOnly: !hasGoSubscription });
-  const lines = groups.find((group) => group.key === "Free")?.models ?? [];
-  return lines.flatMap((line) => {
-    const model = parseOpencodeModelLine(line);
-    if (!model) return [];
-    const option = buildModelOption(model, "opencode");
-    const description = line.match(/\s+#(.*)$/)?.[1]?.trim();
-    return [{ ...option, description: description || option.description }];
-  });
-}
-
-function hasOpencodeGoPlan(entry?: QuotaEntry, opencodeQuotaRef?: OpencodeQuotaRef | null): boolean {
-  if (entry?.Type === "opencode") return !entry.IsAPIKey && /^go(?: plus| teams)?$/i.test(entry.Plan ?? "");
-  return /^go(?: plus| teams)?$/i.test(opencodeQuotaRef?.Plan ?? "");
-}
-
-/**
- * Resolves the free-only OpenCode fallback used by "free models first".
- * Returns null when OpenCode is missing, excluded, or has no eligible free models
- * so callers can fall back to the normal agent/model selection.
- */
-export async function selectFreeOpencodeAgent(
-  runnerAgentBinaries: string[],
-  agentModels: AgentModelsConfig,
-  opencodeQuotaRef?: OpencodeQuotaRef | null,
-): Promise<ResolvedAgent | null> {
-  if (!runnerAgentBinaries.includes("opencode")) return null;
-  const entry = getLatestQuotaByType(await readQuota(), opencodeQuotaRef).get("opencode");
-  const hasGoSubscription = hasOpencodeGoPlan(entry, opencodeQuotaRef);
-  let modelOptions = getFreeOpencodeModelOptions(agentModels, hasGoSubscription);
-  if (modelOptions.length === 0) {
-    modelOptions = getFreeOpencodeModelOptions(getDefaultAgentModels(), hasGoSubscription);
-  }
-  if (modelOptions.length === 0) return null;
-  return { agentType: "opencode", model: modelOptions[0].model, modelOptions };
 }
 
 /**

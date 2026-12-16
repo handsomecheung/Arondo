@@ -46,7 +46,6 @@ Options:
   --agent <type>               auto, antigravity, claude, codex, opencode, pi, or decision (default: auto)
   --attach <file>              Upload a local file and attach it to the message (repeatable, max 50 MB each)
   --cost-first                 New sessions only: prefer lowest-cost models from the configured cost ranking
-  --free-first                 [DEPRECATED] New sessions only: prefer OpenCode free models (use --cost-first instead)
   --poll-interval <seconds>    Seconds between status polls (default: 3)
   --timeout <seconds>          Maximum seconds to wait for completion (default: 600)
   --output <format>            Output format: plain, json, or html (default: plain)
@@ -71,7 +70,7 @@ Run cli/arondo-cli <command> --help for command options.`
 type arguments struct {
 	server, token, runnerID, runnerName, repoPath, sessionID, agentType, prompt, output, confirmation, cache string
 	pollInterval, timeout                                                                                    float64
-	noProject, automation, resume, once, freeModelsFirst, costFirst                                          bool
+	noProject, automation, resume, once, costFirst                                                           bool
 	attachments                                                                                              []string
 	files                                                                                                    []attachedFile
 	displayMessage, agentPrompt, newSessionID, cacheKey                                                      string
@@ -169,10 +168,6 @@ func parseArgs(argv []string, config cliConfig) (arguments, error) {
 		case "--cost-first":
 			args.costFirst = true
 			continue
-		case "--free-first":
-			fmt.Fprintln(os.Stderr, "Warning: --free-first is deprecated; use --cost-first instead.")
-			args.freeModelsFirst = true
-			continue
 		}
 
 		name, value, inline := strings.Cut(option, "=")
@@ -250,9 +245,6 @@ func parseArgs(argv []string, config cliConfig) (arguments, error) {
 	}
 	if args.resume && args.sessionID != "" {
 		return arguments{}, errors.New("--resume cannot be used with --session-id")
-	}
-	if args.freeModelsFirst && (args.resume || args.sessionID != "") {
-		return arguments{}, errors.New("--free-first can only be used when creating a new session")
 	}
 	if args.costFirst && (args.resume || args.sessionID != "") {
 		return arguments{}, errors.New("--cost-first can only be used when creating a new session")
@@ -387,9 +379,6 @@ func (c *client) createSession(args arguments, force bool) (session, error) {
 	applyMessageFiles(payload, args)
 	if args.newSessionID != "" {
 		payload["id"] = args.newSessionID
-	}
-	if args.freeModelsFirst {
-		payload["freeModelsFirst"] = true
 	}
 	if args.costFirst {
 		payload["costFirst"] = true

@@ -385,13 +385,6 @@ body {
   cursor: pointer;
 }
 
-.free-models-first-switch {
-  margin: 14px 0 16px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-
 .todo-message-switch input {
   position: absolute;
   opacity: 0;

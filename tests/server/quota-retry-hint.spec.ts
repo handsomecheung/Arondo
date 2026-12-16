@@ -120,10 +120,10 @@ test('quota retry todo shows a hint and can switch agent/model', async ({ page }
   await expect(hint).toContainText('This retry will use Codex');
 });
 
-async function mockManualOpencodeFreeSession(page: Page, usedFreeModelsFirst = false) {
+async function mockManualOpencodeFreeSession(page: Page) {
   const now = new Date().toISOString();
   let session: Session = {
-    id: `manual-opencode-free-${usedFreeModelsFirst ? 'ff' : 'manual'}`,
+    id: 'manual-opencode-free-manual',
     name: 'OpenCode Free Session',
     agentType: 'opencode',
     model: 'opencode/big-pickle',
@@ -150,7 +150,6 @@ async function mockManualOpencodeFreeSession(page: Page, usedFreeModelsFirst = f
       content: 'Executing command...',
       resolvedAgentType: 'opencode',
       resolvedModel: 'opencode/big-pickle',
-      ...(usedFreeModelsFirst ? { usedFreeModelsFirst: true } : {}),
       createdAt: now,
     },
     {
@@ -212,7 +211,7 @@ async function mockManualOpencodeFreeSession(page: Page, usedFreeModelsFirst = f
 }
 
 test('manual OpenCode free model quota exhaustion shows switch hint and retry button after switching', async ({ page }) => {
-  const { writes, reruns } = await mockManualOpencodeFreeSession(page, false);
+  const { writes, reruns } = await mockManualOpencodeFreeSession(page);
   const hint = page.locator('.user-todo-quota-hint');
   await expect(hint).toBeVisible();
   await expect(hint).toContainText('OpenCode free model daily quota is exhausted');
@@ -236,8 +235,4 @@ test('manual OpenCode free model quota exhaustion shows switch hint and retry bu
   });
 });
 
-test('Free First OpenCode failure card does not show model switch hint', async ({ page }) => {
-  await mockManualOpencodeFreeSession(page, true);
-  await expect(page.locator('.exec-card-error')).toBeVisible();
-  await expect(page.locator('.user-todo-quota-hint')).toHaveCount(0);
-});
+

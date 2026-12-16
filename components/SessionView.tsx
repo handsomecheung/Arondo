@@ -45,7 +45,6 @@ interface SessionViewProps {
   runnerAgents: string[] | undefined;
   runnerId: string;
   agentType: string;
-  freeModelsFirst: boolean;
   repoPath: string;
   prompt: string;
   isAgentRunning: boolean;
@@ -89,7 +88,6 @@ interface SessionViewProps {
   onSetRunnerId: (id: string) => void;
   onSetRepoPath: (path: string) => void;
   onSetAgentType: (type: string) => void;
-  onSetFreeModelsFirst: (v: boolean) => void;
   onSetIsNewDraft: (v: boolean) => void;
   onSetDraftTrigger: (v: "manual" | "codebaseReady" | "at") => void;
   onSetDraftAt: (v: number | null) => void;
@@ -153,7 +151,6 @@ export default function SessionView({
   projects,
   runnerId,
   agentType,
-  freeModelsFirst,
   runnerAgents,
   repoPath,
   prompt,
@@ -198,7 +195,6 @@ export default function SessionView({
   onSetRunnerId,
   onSetRepoPath,
   onSetAgentType,
-  onSetFreeModelsFirst,
   onSetIsNewDraft,
   onSetDraftTrigger,
   onSetDraftAt,
@@ -402,7 +398,6 @@ export default function SessionView({
   const selectedFamily = modelFamilyOf(agentType, selectedModel);
   const effectiveModel = getEffectiveModel(agentType, selectedModel, agentModelsConfig);
   const activeAgentType = isNewSession || isNewDraft ? agentType : selectedSession?.agentType;
-  const opencodeInstalled = (activeRunner?.agents ?? runnerAgents)?.includes("opencode") ?? false;
   const effortChoices = isEffortAgent(agentType) && effectiveModel
     ? getEffortChoices(agentType, effectiveModel, agentModelsConfig)
     : [];
@@ -1141,7 +1136,6 @@ export default function SessionView({
                     !hasPendingTodo &&
                     cardInfo.returnMsg?.failureKind === "quota_exhausted" &&
                     cardInfo.runMsg.resolvedAgentType === "opencode" &&
-                    !cardInfo.runMsg.usedFreeModelsFirst &&
                     isOpencodeFreeModel(cardInfo.runMsg.resolvedModel, agentModelsConfig?.opencode);
                   const failedModel = cardInfo.runMsg.resolvedModel || "";
                   const manualSwitchedAway = !!selectedSession && (
@@ -1493,7 +1487,7 @@ export default function SessionView({
 
             {hasConnectedRunners && !hasAvailableAgents && <p id="agent-install-advice" className="agent-install-advice new-session-agent-install-advice">{agentInstallAdvice}</p>}
 
-            {(agentType === "antigravity" || agentType === "codex" || agentType === "claude" || (agentType === "opencode" && !freeModelsFirst) || agentType === "pi") && (
+            {(agentType === "antigravity" || agentType === "codex" || agentType === "claude" || agentType === "opencode" || agentType === "pi") && (
               <div className="input-meta-row model-meta-row">
                 <span className="input-label input-meta-row-label">Model:</span>
                 <div
@@ -1617,23 +1611,6 @@ export default function SessionView({
               </>
             )}
           </div>
-        )}
-
-        {(isNewSession || isNewDraft) && opencodeInstalled && (activeAgentType === "auto" || activeAgentType === "opencode") && (
-          <label
-            className="todo-message-switch free-models-first-switch"
-            htmlFor="free-models-first-toggle"
-            title="Prefer OpenCode's free models. Falls back to normal selection when OpenCode is not installed or has no eligible free models."
-          >
-            <span>Free First</span>
-            <input
-              id="free-models-first-toggle"
-              type="checkbox"
-              checked={freeModelsFirst}
-              onChange={(e) => onSetFreeModelsFirst(e.target.checked)}
-            />
-            <span className="todo-message-switch-track" aria-hidden="true" />
-          </label>
         )}
 
         {showCommandMenu && prompt.startsWith("!") && (() => {
