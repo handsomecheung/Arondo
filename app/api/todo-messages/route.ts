@@ -5,7 +5,8 @@ import { getArondoToken, isValidToken } from "@/lib/auth";
 import { runnerManager } from "@/lib/runner-manager";
 
 // Flat list of every session's pending todo messages, joined with the
-// session it belongs to — backs the Tasks dashboard "Upcoming" section.
+// session and project they belong to — backs the Tasks dashboard "Upcoming"
+// section and the app-header To-Do Messages modal.
 // Read-time join instead of a stored global table.
 export async function GET(request: NextRequest) {
   const token = getArondoToken(request);
@@ -32,6 +33,7 @@ export async function GET(request: NextRequest) {
         id: todo.id,
         sessionId: session.id,
         sessionName: session.name,
+        projectName: project ? (project.repoPath.split("/").pop() || project.repoPath) : undefined,
         content: todo.content,
         trigger: todo.todoTrigger,
         createdAt: todo.createdAt,

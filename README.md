@@ -88,6 +88,8 @@ The check uses up to 600 characters of your message (the first 100 and last 500 
 
 When a repository has uncommitted changes or an agent is already running, Arondo warns you and lets you queue prompts as **Todo Messages**—dispatched automatically once the codebase is clean, after the current run finishes, at a scheduled date/time, or manually.
 
+The **To-Do Messages** icon in the app header (left of the Task Queue icon) shows the total pending count across all sessions. Open it to view every pending Todo Message with its project and session names, and use each card's three-dot menu to send it now, change its trigger, or cancel it. Tap outside the modal to close it.
+
 <p>
   <img src="public/readme/todo-new.png" alt="New session form with automatic, manual, and scheduled Todo Message modes" width="360">
   <img src="public/readme/todo-confirm.png" alt="Project-not-ready dialog offering automatic, manual, and immediate send options" width="360">

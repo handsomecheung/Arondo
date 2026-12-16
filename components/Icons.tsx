@@ -9,6 +9,18 @@ export function IconTaskQueue() {
   );
 }
 
+export function IconTodoList() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <polyline points="7 8.5 8.5 10 11 7.5" />
+      <line x1="13.5" y1="8.5" x2="17" y2="8.5" />
+      <polyline points="7 14.5 8.5 16 11 13.5" />
+      <line x1="13.5" y1="14.5" x2="17" y2="14.5" />
+    </svg>
+  );
+}
+
 export function IconCheck({ size = 16, strokeWidth = 2.5 }: { size?: number; strokeWidth?: number } = {}) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">

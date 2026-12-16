@@ -7,6 +7,7 @@ import { AGENT_COMMANDS } from "@/lib/agentCommands";
 import type { AgentCommand } from "@/lib/agentCommands";
 import { IconTaskQueue, IconLogo, IconMenu, IconRefresh } from "@/components/Icons";
 import AppSidebar from "@/components/AppSidebar";
+import TodoMessagesButton from "@/components/TodoMessagesButton";
 import ProjectPanel from "@/components/ProjectPanel";
 import SessionView from "@/components/SessionView";
 import { availableAgentItems } from "@/components/AgentDropdownMenu";
@@ -1707,6 +1708,11 @@ export default function HomePage() {
             position: "relative",
           }}
         >
+          <TodoMessagesButton
+            wsInstance={wsInstance}
+            onSelectSession={handleSelectSession}
+          />
+
           <div className="task-queue-wrapper">
             <Link
               href="/tasks"

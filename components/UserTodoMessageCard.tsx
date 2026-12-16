@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { IconMoreVertical, IconSend, IconX, IconClock } from "@/components/Icons";
 import { ScheduleDateTimeInputs, defaultScheduleTime } from "@/components/ScheduleDateTimeInputs";
-import { useTaskMenuPlacement } from "@/components/useTaskMenuPlacement";
 import QuotaSwitchHint, { type QuotaSwitchAgentProps } from "@/components/QuotaSwitchHint";
 import type { TodoTrigger, TodoTriggerKind } from "@/types/home";
 import { agentTypeLabel } from "@/lib/homeUtils";
@@ -102,18 +102,65 @@ export default function UserTodoMessageCard({
   const [triggerPickerOpen, setTriggerPickerOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduleAt, setScheduleAt] = useState<number | null>(null);
+  const [menuPos, setMenuPos] = useState<{
+    top: number;
+    left: number;
+    maxHeight?: number;
+  } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const { opensUpward, maxHeight } = useTaskMenuPlacement(menuOpen, menuRef, dropdownRef);
+
+  useLayoutEffect(() => {
+    if (!menuOpen) {
+      setMenuPos(null);
+      return;
+    }
+    const triggerEl = menuRef.current;
+    const menuEl = dropdownRef.current;
+    if (!triggerEl || !menuEl) return;
+
+    const updatePosition = () => {
+      const triggerRect = triggerEl.getBoundingClientRect();
+      const menuRect = menuEl.getBoundingClientRect();
+      const width = menuRect.width || menuEl.offsetWidth;
+      const height = menuRect.height || menuEl.offsetHeight;
+      const padding = 8;
+      const gap = 4;
+      const left = Math.max(
+        padding,
+        Math.min(triggerRect.right - width, window.innerWidth - width - padding),
+      );
+      const spaceBelow = window.innerHeight - triggerRect.bottom - gap - padding;
+      const spaceAbove = triggerRect.top - gap - padding;
+      const opensUpward = height > spaceBelow && spaceAbove > spaceBelow;
+      const availableHeight = Math.max(0, Math.floor(opensUpward ? spaceAbove : spaceBelow));
+      const top = opensUpward
+        ? Math.max(padding, triggerRect.top - Math.min(height, availableHeight) - gap)
+        : triggerRect.bottom + gap;
+      setMenuPos({
+        top,
+        left,
+        maxHeight: height > availableHeight ? availableHeight : undefined,
+      });
+    };
+
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [menuOpen, triggerPickerOpen, scheduleOpen]);
 
   useEffect(() => {
     if (!menuOpen) return;
     function handleClick(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-        setTriggerPickerOpen(false);
-        setScheduleOpen(false);
-      }
+      const target = e.target as Node;
+      if (menuRef.current?.contains(target) || dropdownRef.current?.contains(target)) return;
+      setMenuOpen(false);
+      setTriggerPickerOpen(false);
+      setScheduleOpen(false);
     }
     document.addEventListener("mousedown", handleClick);
     return () => document.removeEventListener("mousedown", handleClick);
@@ -127,6 +174,16 @@ export default function UserTodoMessageCard({
 
   const displayName = userName || "User";
   const displayColor = userColor || "#6b7280";
+  const dropdownStyle: React.CSSProperties = {
+    position: "fixed",
+    top: menuPos?.top ?? 0,
+    left: menuPos?.left ?? 0,
+    right: "auto",
+    bottom: "auto",
+    zIndex: 200,
+    visibility: menuPos ? "visible" : "hidden",
+    maxHeight: menuPos?.maxHeight,
+  };
 
   return (
     <div
@@ -172,92 +229,93 @@ export default function UserTodoMessageCard({
               >
                 <IconMoreVertical />
               </button>
-              {menuOpen && !triggerPickerOpen && (
-                <div
-                  className={`task-menu-dropdown${opensUpward ? " task-menu-dropdown-upward" : ""}`}
-                  ref={dropdownRef}
-                  style={maxHeight ? { maxHeight } : undefined}
-                >
-                  <button
-                    className="task-menu-item"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onSendNow();
-                    }}
+              {menuOpen && typeof document !== "undefined" && createPortal(
+                !triggerPickerOpen ? (
+                  <div
+                    className="task-menu-dropdown"
+                    ref={dropdownRef}
+                    style={dropdownStyle}
                   >
-                    <IconSend />
-                    <span>Send Now</span>
-                  </button>
-                  <button className="task-menu-item" onClick={() => setTriggerPickerOpen(true)}>
-                    <IconClock />
-                    <span>Change Trigger</span>
-                  </button>
-                  <button
-                    className="task-menu-item danger"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onCancel();
-                    }}
-                  >
-                    <IconX />
-                    <span>Cancel</span>
-                  </button>
-                </div>
-              )}
-              {menuOpen && triggerPickerOpen && !scheduleOpen && (
-                <div
-                  className={`task-menu-dropdown${opensUpward ? " task-menu-dropdown-upward" : ""}`}
-                  ref={dropdownRef}
-                  style={maxHeight ? { maxHeight } : undefined}
-                >
-                  {triggerOptions.map((opt) => (
                     <button
-                      key={opt.kind}
                       className="task-menu-item"
-                      disabled={opt.kind !== "at" && trigger?.kind === opt.kind}
-                      title={opt.title}
                       onClick={() => {
-                        if (opt.kind === "at") {
-                          setScheduleAt(trigger?.kind === "at" && trigger.timestamp ? trigger.timestamp : defaultScheduleTime());
-                          setScheduleOpen(true);
-                          return;
-                        }
                         setMenuOpen(false);
-                        setTriggerPickerOpen(false);
-                        onChangeTrigger({ kind: opt.kind });
+                        onSendNow();
                       }}
                     >
-                      <span>{opt.label}</span>
+                      <IconSend />
+                      <span>Send Now</span>
                     </button>
-                  ))}
-                </div>
-              )}
-              {menuOpen && triggerPickerOpen && scheduleOpen && (
-                <div
-                  className={`task-menu-dropdown schedule-panel-dropdown${opensUpward ? " task-menu-dropdown-upward" : ""}`}
-                  ref={dropdownRef}
-                  style={maxHeight ? { maxHeight } : undefined}
-                >
-                  <ScheduleDateTimeInputs value={scheduleAt} onChange={setScheduleAt} />
-                  <div className="attach-schedule-panel-actions">
-                    <button type="button" onClick={() => setScheduleOpen(false)}>
-                      Back
+                    <button className="task-menu-item" onClick={() => setTriggerPickerOpen(true)}>
+                      <IconClock />
+                      <span>Change Trigger</span>
                     </button>
                     <button
-                      type="button"
-                      className="primary"
-                      disabled={!scheduleAt || scheduleAt <= Date.now()}
+                      className="task-menu-item danger"
                       onClick={() => {
                         setMenuOpen(false);
-                        setTriggerPickerOpen(false);
-                        setScheduleOpen(false);
-                        onChangeTrigger({ kind: "at", timestamp: scheduleAt! });
+                        onCancel();
                       }}
                     >
-                      Set
+                      <IconX />
+                      <span>Cancel</span>
                     </button>
                   </div>
-                </div>
+                ) : !scheduleOpen ? (
+                  <div
+                    className="task-menu-dropdown"
+                    ref={dropdownRef}
+                    style={dropdownStyle}
+                  >
+                    {triggerOptions.map((opt) => (
+                      <button
+                        key={opt.kind}
+                        className="task-menu-item"
+                        disabled={opt.kind !== "at" && trigger?.kind === opt.kind}
+                        title={opt.title}
+                        onClick={() => {
+                          if (opt.kind === "at") {
+                            setScheduleAt(trigger?.kind === "at" && trigger.timestamp ? trigger.timestamp : defaultScheduleTime());
+                            setScheduleOpen(true);
+                            return;
+                          }
+                          setMenuOpen(false);
+                          setTriggerPickerOpen(false);
+                          onChangeTrigger({ kind: opt.kind });
+                        }}
+                      >
+                        <span>{opt.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div
+                    className="task-menu-dropdown schedule-panel-dropdown"
+                    ref={dropdownRef}
+                    style={dropdownStyle}
+                  >
+                    <ScheduleDateTimeInputs value={scheduleAt} onChange={setScheduleAt} />
+                    <div className="attach-schedule-panel-actions">
+                      <button type="button" onClick={() => setScheduleOpen(false)}>
+                        Back
+                      </button>
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={!scheduleAt || scheduleAt <= Date.now()}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setTriggerPickerOpen(false);
+                          setScheduleOpen(false);
+                          onChangeTrigger({ kind: "at", timestamp: scheduleAt! });
+                        }}
+                      >
+                        Set
+                      </button>
+                    </div>
+                  </div>
+                ),
+                document.body,
               )}
             </div>
           </div>
