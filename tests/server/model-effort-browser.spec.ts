@@ -6,7 +6,7 @@ test.use({ actionTimeout: 10_000, trace: 'retain-on-failure' });
 
 const agents = [
   { label: 'Claude Code', value: 'claude', family: 'opus', effort: 'high' },
-  { label: 'Codex', value: 'codex', family: 'gpt-6-sol', effort: 'high' },
+  { label: 'Codex', value: 'codex', family: 'gpt-6.2-sol', effort: 'high' },
   { label: 'OpenCode', value: 'opencode', family: 'opencode-go/minimax-m3', effort: 'thinking' },
   { label: 'Pi', value: 'pi', family: 'litellm/balanced-model', effort: 'high' },
   { label: 'Antigravity CLI', value: 'antigravity', family: 'Gemini 4 Hydrogen', effort: 'High' },

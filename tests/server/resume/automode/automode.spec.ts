@@ -161,7 +161,7 @@ test.describe('Automode Session Resume and Handoff Tests', () => {
 
     await expect(selectAgent(['agy', 'claude', 'codex'])).resolves.toMatchObject({
       agentType: 'codex',
-      model: 'gpt-6-sol',
+      model: 'gpt-6.2-sol',
     });
   });
 
@@ -284,7 +284,7 @@ test.describe('Automode Session Resume and Handoff Tests', () => {
 
     await expect(selectAgent(['agy', 'claude', 'codex'])).resolves.toMatchObject({
       agentType: 'codex',
-      model: 'gpt-6-sol',
+      model: 'gpt-6.2-sol',
     });
   });
 
