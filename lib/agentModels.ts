@@ -124,15 +124,16 @@ export const DEFAULT_AGENT_MODELS: AgentModelsConfig & { opencode: OpencodeModel
     ],
   },
   codex: {
-    defaultModel: "gpt-6-sol",
+    defaultModel: "gpt-6.2-sol",
     availableModels: [
-      "gpt-6.1-sol # Latest workhorse model for coding and everyday work.",
-      "gpt-6-astra # Frontier intelligence for the most demanding work.",
-      "gpt-6-sol # Previous generation workhorse model.",
+      "gpt-6.3-astra # Our most capable and intuitive model.",
+      "gpt-6.2-astra # Previous generation model for complex coding and professional work.",
+      "gpt-6.2-sol # Fast, go-to model for coding and everyday work.",
+      "gpt-6.1-terra # Efficient model that excels at visual understanding and computer use.",
+      "gpt-6.1-sol # Previous generation model for coding and everyday work.",
+      "gpt-6-astra # Previous generation model for complex coding and professional work.",
+      "gpt-6-sol # Legacy model for coding and everyday work.",
       "gpt-6-luna # Fast and affordable model for easier tasks.",
-      "gpt-5.6-sol # Older generation workhorse model.",
-      "gpt-5.6-terra # Older balanced model for straightforward work.",
-      "gpt-5.6-luna # Older fast and efficient model.",
     ],
   },
 };

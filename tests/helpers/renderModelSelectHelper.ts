@@ -212,7 +212,9 @@ console.log(
     },
     codex: {
       hasModelRow: codexHtml.includes('model-meta-row'),
-      hasTerra: codexHtml.includes('gpt-5.6-terra'),
+      hasTerra: codexHtml.includes('gpt-6.1-terra'),
+      hasAstra: codexHtml.includes('gpt-6.3-astra'),
+      excludesOldModels: !codexHtml.includes('gpt-5.6-'),
       hasSol: codexHtml.includes('gpt-6-sol'),
     },
     auto: {

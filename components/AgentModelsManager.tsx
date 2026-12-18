@@ -438,8 +438,8 @@ export default function AgentModelsManager({ initialConfig, onSaved, onCancel }:
             form.codex,
             (k, v) => handleChange("codex", k, v),
             () => handleResetAgent("codex"),
-            "e.g. gpt-6-sol",
-            "gpt-6.1-sol # Latest workhorse\ngpt-6-astra # Frontier intelligence\ngpt-6-sol # Previous workhorse\ngpt-6-luna # Fast and affordable\ngpt-5.6-sol # Older workhorse\ngpt-5.6-terra # Older balanced\ngpt-5.6-luna # Older fast and efficient",
+            "e.g. gpt-6.2-sol",
+            "gpt-6.3-astra # Our most capable and intuitive model.\ngpt-6.2-astra # Previous generation model for complex coding and professional work.\ngpt-6.2-sol # Fast, go-to model for coding and everyday work.\ngpt-6.1-terra # Efficient model that excels at visual understanding and computer use.\ngpt-6.1-sol # Previous generation model for coding and everyday work.\ngpt-6-astra # Previous generation model for complex coding and professional work.\ngpt-6-sol # Legacy model for coding and everyday work.\ngpt-6-luna # Fast and affordable model for easier tasks.",
             "codex",
           )}
         </div>

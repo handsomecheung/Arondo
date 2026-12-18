@@ -5,8 +5,21 @@ import path from 'path';
 import { resolveAgentType } from '../../lib/agents';
 import { getEffectiveModel, getEffortChoices, getFamilyDefaultModel, modelFamilyOf } from '../../lib/model-effort';
 import { getDefaultAgentModels } from '../../lib/agentModels';
+import { getModelOptionsForAgent } from '../../lib/autoagent';
 
 test.describe('New Session Model Select UI & Logic', () => {
+  test('Codex defaults and Auto fallback expose the current model list in order', () => {
+    const config = getDefaultAgentModels();
+    const expected = [
+      'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra',
+      'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna',
+    ];
+    expect(config.codex.defaultModel).toBe('gpt-6.2-sol');
+    expect(getModelOptionsForAgent('codex', undefined, config).map((option) => option.model)).toEqual(expected);
+    config.codex.availableModels = [];
+    expect(getModelOptionsForAgent('codex', undefined, config).map((option) => option.model)).toEqual(expected);
+  });
+
   test('SessionView renders Model dropdown with 3 groups for agy, correct models for claude/codex, includes OpenCode, and hides for auto', () => {
     const scriptPath = path.resolve(__dirname, '../helpers/renderModelSelectHelper.ts');
     const output = execFileSync('npx', ['tsx', scriptPath], {
@@ -51,6 +64,8 @@ test.describe('New Session Model Select UI & Logic', () => {
     // 3. Codex
     expect(result.codex.hasModelRow).toBe(true);
     expect(result.codex.hasTerra).toBe(true);
+    expect(result.codex.hasAstra).toBe(true);
+    expect(result.codex.excludesOldModels).toBe(true);
     expect(result.codex.hasSol).toBe(true);
 
     // 4. Auto & OpenCode
@@ -87,7 +102,7 @@ test.describe('New Session Model Select UI & Logic', () => {
     expect(getFamilyDefaultModel('antigravity', 'GPT-OSS 120B')).toBe('GPT-OSS 120B (Medium)');
     expect(getFamilyDefaultModel('claude', 'opus')).toBe('opus');
     expect(getEffectiveModel('claude', undefined)).toBe('opus');
-    expect(getEffectiveModel('codex', '')).toBe('gpt-6-sol');
+    expect(getEffectiveModel('codex', '')).toBe('gpt-6.2-sol');
     expect(getEffectiveModel('antigravity', undefined)).toBe('Gemini 4 Hydrogen');
     expect(getEffectiveModel('claude', 'sonnet high')).toBe('sonnet high');
     expect(getEffectiveModel('auto', undefined)).toBe('');
@@ -207,7 +222,7 @@ test.describe('New Session Model Select UI & Logic', () => {
       })).resolves.toMatchObject({ agentType: 'antigravity', model: 'Claude Sonnet 5.5 (Medium)' });
       await expect(resolveAgentType('auto', ['codex'], {
         lockedAgent: { agentType: 'codex' },
-      })).resolves.toMatchObject({ agentType: 'codex', model: 'gpt-6-sol' });
+      })).resolves.toMatchObject({ agentType: 'codex', model: 'gpt-6.2-sol' });
 
       // 2. When defaultModel is cleared to empty string in Admin Settings, model is undefined in both direct and auto mode
       const clearRes = await request.post('/api/settings', {

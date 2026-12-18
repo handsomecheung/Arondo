@@ -31,7 +31,6 @@ export const DEFAULT_COST_MODEL_LINES: string[] = [
   "opencode | opencode/tidepool-alpha-free | 0 # Free tier",
   "claude | haiku | 0.10 # Haiku 5.5 · $0.10/$0.50 per Mtok",
   "codex | gpt-6-luna | 0.15 # Fast and affordable model for easier tasks",
-  "codex | gpt-5.6-luna | 0.15 # Older fast and efficient model",
   "antigravity | Gemini 4 Hydrogen (Low) | 0.20 # High-throughput execution model for quick script runs",
   "antigravity | Gemini 4 Hydrogen (Medium) | 0.25 # Fast execution engine for tool use and multi-step changes",
   "opencode | opencode-go/qwen3.8-flash | 0.25 # Go plan · lower token prices than 3.8 Max",

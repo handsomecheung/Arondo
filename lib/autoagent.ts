@@ -246,16 +246,14 @@ const PREDEFINED_MODEL_OPTIONS: Record<string, Omit<AutoModelOption, "model">> =
   "fable": { id: "claude-fable", costTier: "strong", description: "Fable 5.1 · Most capable for your hardest and longest-running tasks · $10/$50 per Mtok" },
   "sonnet": { id: "claude-sonnet", costTier: "standard", description: "Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok" },
   "haiku": { id: "claude-haiku", costTier: "cheap", description: "Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts over 100k)" },
-  "gpt-6.1-sol": { id: "codex-gpt-6.1-sol", costTier: "strong", description: "Latest workhorse model for coding and everyday work." },
-  "gpt-6-astra": { id: "codex-gpt-6-astra", costTier: "strong", description: "Frontier intelligence for the most demanding work." },
-  "gpt-6-sol": { id: "codex-gpt-6-sol", costTier: "standard", description: "Previous generation workhorse model." },
+  "gpt-6.3-astra": { id: "codex-gpt-6.3-astra", costTier: "strong", description: "Our most capable and intuitive model." },
+  "gpt-6.2-astra": { id: "codex-gpt-6.2-astra", costTier: "strong", description: "Previous generation model for complex coding and professional work." },
+  "gpt-6.2-sol": { id: "codex-gpt-6.2-sol", costTier: "standard", description: "Fast, go-to model for coding and everyday work." },
+  "gpt-6.1-terra": { id: "codex-gpt-6.1-terra", costTier: "standard", description: "Efficient model that excels at visual understanding and computer use." },
+  "gpt-6.1-sol": { id: "codex-gpt-6.1-sol", costTier: "standard", description: "Previous generation model for coding and everyday work." },
+  "gpt-6-astra": { id: "codex-gpt-6-astra", costTier: "strong", description: "Previous generation model for complex coding and professional work." },
+  "gpt-6-sol": { id: "codex-gpt-6-sol", costTier: "standard", description: "Legacy model for coding and everyday work." },
   "gpt-6-luna": { id: "codex-gpt-6-luna", costTier: "cheap", description: "Fast and affordable model for easier tasks." },
-  "gpt-5.6-sol": { id: "codex-gpt-5.6-sol", costTier: "standard", description: "Older generation workhorse model." },
-  "gpt-5.6-terra": { id: "codex-gpt-5.6-terra", costTier: "standard", description: "Older balanced model for straightforward work." },
-  "gpt-5.6-luna": { id: "codex-gpt-5.6-luna", costTier: "cheap", description: "Older fast and efficient model." },
-  "gpt-5.4-mini low": { id: "codex-gpt-5.4-mini-low", effort: "low", costTier: "cheap", description: "Cheaper Codex option for small questions and low-risk changes." },
-  "gpt-5.5 medium": { id: "codex-gpt-5.5-medium", effort: "medium", costTier: "standard", description: "Default Codex option for normal coding tasks." },
-  "gpt-5.5 high": { id: "codex-gpt-5.5-high", effort: "high", costTier: "strong", description: "Stronger Codex reasoning for hard debugging and broad changes." },
   "litellm/balanced-model": { id: "pi-litellm-balanced-model", costTier: "standard", description: "LiteLLM balanced model" },
 };
 
@@ -405,15 +403,8 @@ export function getModelOptionsForAgent(
     if (models.length > 0) {
       return models.map((m) => buildModelOption(m, "codex"));
     }
-    return [
-      buildModelOption("gpt-6.1-sol", "codex"),
-      buildModelOption("gpt-6-astra", "codex"),
-      buildModelOption("gpt-6-sol", "codex"),
-      buildModelOption("gpt-6-luna", "codex"),
-      buildModelOption("gpt-5.6-sol", "codex"),
-      buildModelOption("gpt-5.6-terra", "codex"),
-      buildModelOption("gpt-5.6-luna", "codex"),
-    ];
+    return parseModelList(getDefaultAgentModels().codex.availableModels)
+      .map((model) => buildModelOption(model, "codex"));
   }
   if (agentType === "pi") {
     const models = parseModelList(configs.pi?.availableModels);
@@ -547,7 +538,7 @@ async function selectAgentFromQuota(
   // A: agy + Gemini models
   // B: agy + Other (Claude) models
   // C: claude
-  // D: codex + gpt-6-sol
+  // D: codex
   // F: OpenCode Go subscription models
   // G: pi
   const choices: AgentChoice[] = [];

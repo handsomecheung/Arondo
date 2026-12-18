@@ -59,21 +59,21 @@ test.afterEach(async () => {
 
 test('routes each resumed Codex turn through Jev, preserving the model and using context', async () => {
   const first = await resolveAgentType('codex', ['codex'], {
-    model: 'gpt-6-sol', prompt: 'Investigate this concurrency failure', once: false,
+    model: 'gpt-6.2-sol', prompt: 'Investigate this concurrency failure', once: false,
   });
-  expect(first).toMatchObject({ model: 'gpt-6-sol', effort: 'high' });
+  expect(first).toMatchObject({ model: 'gpt-6.2-sol', effort: 'high' });
   selectedEffort = 'low';
   const second = await resolveAgentType('codex', ['codex'], {
-    model: 'gpt-6-sol', prompt: 'Explain the result', previousRun: first,
+    model: 'gpt-6.2-sol', prompt: 'Explain the result', previousRun: first,
     context: 'The concurrency failure was fixed and verified.',
   });
-  expect(second).toMatchObject({ model: 'gpt-6-sol', effort: 'low' });
+  expect(second).toMatchObject({ model: 'gpt-6.2-sol', effort: 'low' });
   expect(payloads).toHaveLength(2);
   expect(payloads[1].state).toContain('Previous effort: high');
   expect(payloads[1].state).toContain('concurrency failure was fixed');
-  expect(Object.values(payloads[1].questions.choiceId.criteria).every((text) => text.includes('gpt-6-sol'))).toBe(true);
+  expect(Object.values(payloads[1].questions.choiceId.criteria).every((text) => text.includes('gpt-6.2-sol'))).toBe(true);
   const command = getAgent('codex').getCommand({ ...second, prompt: 'Explain', repoPath: '/tmp', isResume: true });
-  expect(command).toContain('--model "gpt-6-sol" -c model_reasoning_effort="low"');
+  expect(command).toContain('--model "gpt-6.2-sol" -c model_reasoning_effort="low"');
 });
 
 test('Claude explicit once sessions preserve the chosen model and pass effort to the CLI', async () => {
@@ -82,6 +82,16 @@ test('Claude explicit once sessions preserve the chosen model and pass effort to
   expect(getAgent('claude').getCommand({ ...result, prompt: 'Review', repoPath: '/tmp', sessionId: 'test-id', isResume: true }))
     .toContain('--resume "test-id" --model "sonnet" --effort "high"');
 });
+
+for (const model of ['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.1-terra']) {
+  test(`routes supported effort for ${model} while preserving the selected model`, async () => {
+    const result = await resolveAgentType('codex', ['codex'], { model, prompt: 'Investigate this bug' });
+    expect(result).toMatchObject({ model, effort: 'high' });
+    expect(payloads).toHaveLength(1);
+    expect(getAgent('codex').getCommand({ ...result, prompt: 'Investigate', repoPath: '/tmp' }))
+      .toContain(`--model "${model}" -c model_reasoning_effort="high"`);
+  });
+}
 
 test('ongoing Auto sessions preserve their locked model family while changing effort', async () => {
   const result = await resolveAgentType('auto', ['agy'], {
