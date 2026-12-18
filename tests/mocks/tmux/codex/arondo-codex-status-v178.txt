@@ -1,0 +1,10 @@
+  >_ Session status                                      v0.178.0
+
+   Overview   Configuration   Session
+
+  Server:              Local background server
+  Model:               GPT-6-Sol (reasoning medium)
+  5h limit:            [████████████████████] 100% left (resets __resets_5h__)
+  Weekly limit:        [████████████████████] 100% left (resets __resets_weekly__)
+
+  ←/→ tabs · ↑/↓/j/k select · c copy all · u usage settings · esc close

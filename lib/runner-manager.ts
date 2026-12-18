@@ -1304,6 +1304,7 @@ class RunnerManager {
             agent: msg.payload?.agent || "",
             step: msg.payload?.step || 0,
             paneText: msg.payload?.paneText || "",
+            accountId: msg.payload?.accountId,
           });
           if (!decision) {
             this.sendResponse(runnerId, msg.id, { ok: false, error: { code: "NO_LLM", message: "No LLM available" } });
@@ -1480,12 +1481,16 @@ class RunnerManager {
       console.warn(`[runner-manager] unknown quota agent: ${agent}`);
       return;
     }
-    const account = quota.Account;
+    const rawAccount = quota.Account;
     const plan = quota.Plan;
-    if (typeof account !== "string" || typeof plan !== "string" || !account || !plan) {
+    if ((rawAccount != null && typeof rawAccount !== "string") || typeof plan !== "string" || !plan) {
       console.warn(`[runner-manager] quota update missing identity for ${agent} on ${runnerId}`);
       return;
     }
+    const accountLabel = typeof rawAccount === "string" ? rawAccount.trim() : "";
+    const account = !accountLabel || ["unknown", "unauthenticated"].includes(accountLabel.toLowerCase())
+      ? runnerId
+      : accountLabel;
 
     const conn = this.runners.get(runnerId);
     if (conn) {

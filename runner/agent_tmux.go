@@ -40,6 +40,11 @@ func interactiveLlmQuotaLoop(client *Client, agent, session string) bool {
 			"step":     step,
 			"paneText": cleanText,
 		}
+		if agent == "codex" {
+			if accountID := readCodexAccountID(); accountID != "unknown" {
+				reqPayload["accountId"] = accountID
+			}
+		}
 		reqMsg, err := NewRequest("quota.interactiveStep", reqPayload)
 		if err != nil {
 			logDebugf("[quota/%s] interactive step %d: build request error: %v", agent, step, err)

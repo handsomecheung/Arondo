@@ -10,7 +10,7 @@ if (fs.existsSync('/tmp/arondo-mocks-dir.txt')) {
 }
 const CODEX_STATUS_PATH = mocksDir
   ? path.join(mocksDir, 'arondo-codex-status.txt')
-  : path.resolve(SCRIPT_DIR, '../../tmux/codex/arondo-codex-status.txt');
+  : path.resolve(SCRIPT_DIR, '../../tmux/codex/arondo-codex-status-v178.txt');
 
 const args = process.argv.slice(2);
 

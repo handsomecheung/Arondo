@@ -223,7 +223,7 @@ test('Runner reports an unconfigured installation without credentials as a free 
       const response = await request.get(`/api/agents/info?runnerId=${runner.runnerId}`, { headers });
       return (await response.json()).opencode;
     }).toMatchObject({
-      Type: 'opencode', Account: 'unauthenticated', Plan: 'Free', IsAPIKey: false,
+      Type: 'opencode', Account: runner.runnerId, Plan: 'Free', IsAPIKey: false,
     });
   } finally {
     await teardownRunner(runner.runnerProcess);
@@ -248,7 +248,7 @@ test('Runner reports an installation with an API-key credential as API-key bille
       const response = await request.get(`/api/agents/info?runnerId=${runner.runnerId}`, { headers });
       return (await response.json()).opencode;
     }).toMatchObject({
-      Type: 'opencode', Account: 'unauthenticated', Plan: 'API Key', IsAPIKey: true,
+      Type: 'opencode', Account: runner.runnerId, Plan: 'API Key', IsAPIKey: true,
     });
   } finally {
     await teardownRunner(runner.runnerProcess);
@@ -273,7 +273,7 @@ test('Runner reports OpenCode when the usage response carries no data', async ({
       const response = await request.get(`/api/agents/info?runnerId=${runner.runnerId}`, { headers });
       return (await response.json()).opencode;
     }).toMatchObject({
-      Type: 'opencode', Account: 'unauthenticated', Plan: 'Free', IsAPIKey: false,
+      Type: 'opencode', Account: runner.runnerId, Plan: 'Free', IsAPIKey: false,
     });
   } finally {
     await teardownRunner(runner.runnerProcess);
@@ -298,7 +298,7 @@ test('Runner reports OpenCode as a free user when the usage response carries no 
       const response = await request.get(`/api/agents/info?runnerId=${runner.runnerId}`, { headers });
       return (await response.json()).opencode;
     }).toMatchObject({
-      Type: 'opencode', Account: 'unauthenticated', Plan: 'Free', IsAPIKey: false,
+      Type: 'opencode', Account: runner.runnerId, Plan: 'Free', IsAPIKey: false,
     });
   } finally {
     await teardownRunner(runner.runnerProcess);

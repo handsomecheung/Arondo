@@ -240,6 +240,12 @@ Common environment variables:
 
 To diagnose quota extraction failures, enable debug logging on both the server and Runner, then refresh the quota. Server logs (`[llm/quota]`) show the selected provider/model, elapsed time, and failure stage; Runner logs (`[quota/<agent>]`) show request IDs, response timing, and returned error codes/messages. The LLM fallback selects the first configured provider in Anthropic, OpenAI, Google order; it does not use Jev or retry with another provider. A Runner `NO_LLM` response can also indicate a failed model call, so check the server's `decideQuotaStep error` entry for the underlying error.
 
+For Codex LLM quota extraction, the Runner supplies the account ID from its authentication file when available, without sending authentication tokens. The LLM uses that ID as the account identity, and its output is validated against it. Without an ID, the LLM uses an account explicitly shown on screen or `unknown`; the `Server` label is not an account. A subscription plan absent from the screen is reported as `unknown`.
+
+Codex's normal quota parser also supports the tabbed `/status` screen in v0.178.0, which can omit the account and plan. It reads the visible 5-hour or weekly quota without requiring an `Account:` line or LLM fallback, uses the authentication file for account identity, and reports a missing plan as `unknown`.
+
+For all agents reporting quota, the server uses the Runner ID as the account identity when the account is missing, blank, `unknown`, or `unauthenticated`. This keeps unidentified accounts on different Runners separate; known accounts with the same agent and plan continue to share quota records. Existing unidentified records are replaced in each Runner's quota references on its next quota refresh.
+
 ## Testing
 
 Run the end-to-end Playwright integration test suite (spawns an isolated server and Go runner):

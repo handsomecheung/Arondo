@@ -135,6 +135,7 @@ export interface QuotaStepInput {
   agent: string; // "claude" | "agy" | "codex"
   step: number;
   paneText: string;
+  accountId?: string;
 }
 
 export async function decideQuotaStep(input: QuotaStepInput): Promise<QuotaDecision | null> {
@@ -190,15 +191,23 @@ export async function decideQuotaStep(input: QuotaStepInput): Promise<QuotaDecis
       "- resets timestamps: unix timestamp in seconds computed from reset date/time, or null.",
     ].join("\n");
   } else {
+    const accountId = input.accountId?.trim();
     schema = z.object({
       status: z.enum(["need_action", "quota_extracted", "failed"]),
       keysToSend: z.string().optional().describe("Key sequence to send, e.g. '/status\\n'"),
       delayMs: z.number().optional(),
-      quota: CodexQuotaDetailsSchema.optional(),
+      quota: (accountId && accountId !== "unknown"
+        ? CodexQuotaDetailsSchema.extend({ account: z.literal(accountId) })
+        : CodexQuotaDetailsSchema).optional(),
       reason: z.string(),
     });
     agentInstructions = [
       "- If status/quota is not yet shown, send '/status\\n'.",
+      "- Account identity: 'Server: Local background server' describes the connection, not a user account. Never use the Server value as account.",
+      accountId && accountId !== "unknown"
+        ? `- The Runner read this account ID from Codex authentication metadata: ${JSON.stringify(accountId)}. Use this exact ID as quota.account, even when the screen shows an email or omits Account.`
+        : "- No authenticated account ID is available. Use an explicit user account shown on screen; if none is visible, use 'unknown'. Do not invent a username.",
+      "- Use the subscription plan explicitly shown on screen, or 'unknown' when absent. Do not infer a plan from the model, server, or remaining quota.",
       "- In quota: 5h limit -> fiveHourRemain (0.0 to 1.0), Weekly limit -> weeklyRemain (0.0 to 1.0).",
       "- resets timestamps: unix timestamp in seconds computed from reset date/time, or null.",
     ].join("\n");

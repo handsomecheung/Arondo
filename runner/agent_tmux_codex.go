@@ -35,7 +35,6 @@ func fetchCodexQuota(client *Client, method string) {
 
 	confirmCodexPrompts(session)
 
-
 	// Typing "/status" opens a slash-command autocomplete popup (it also
 	// matches "/statusline"); sending Enter in the same send-keys call arrives
 	// before the popup settles and gets swallowed instead of submitting. A
@@ -51,7 +50,8 @@ func fetchCodexQuota(client *Client, method string) {
 	}
 
 	output, err := pollTmuxPane(session, 30*time.Second, func(text string) bool {
-		return strings.Contains(text, "Account:") && (strings.Contains(text, "Weekly limit") || strings.Contains(text, "5h limit") || strings.Contains(text, "limit:"))
+		q := parseCodexQuota(text)
+		return q != nil && (q.FiveHourRemain != nil || q.WeeklyRemain != nil)
 	})
 	if err != nil {
 		logDebugf("[quota/codex] timed out waiting for status output: %v", err)
@@ -91,9 +91,9 @@ type CodexQuota struct {
 }
 
 var (
-	codexAccountRe     = regexp.MustCompile(`Account:\s+([^\n\r│]+)`)
-	codexEmailPlanRe   = regexp.MustCompile(`^(\S+@\S+)\s+\(([^)]+)\)$`)
-	codexModelRe       = regexp.MustCompile(`Model:\s+(.+)`)
+	codexAccountRe   = regexp.MustCompile(`Account:\s+([^\n\r│]+)`)
+	codexEmailPlanRe = regexp.MustCompile(`^(\S+@\S+)\s+\(([^)]+)\)$`)
+	codexModelRe     = regexp.MustCompile(`Model:\s+(.+)`)
 	// e.g. "5h limit:             [████████████████████] 100% left (resets 12:48)" or "resets 12:08 AM on 30 Sep"
 	codex5hLimitRe = regexp.MustCompile(`(?m)(?:^|[│\r\n])\s*5h limit:.*?(\d+)%\s+left(?:\s+\(resets\s+([^)]+)\))?`)
 	// e.g. "Weekly limit:         [████████████░░░░░░░░] 60% left (resets 11:28 on 7 Sep)" or "resets 7:43 AM on 4 Oct"
@@ -104,7 +104,7 @@ var (
 
 func parseCodexQuota(rawText string) *CodexQuota {
 	text := stripAnsi(rawText)
-	q := &CodexQuota{}
+	q := &CodexQuota{Plan: "unknown"}
 
 	hasAccountLine := false
 	if m := codexAccountRe.FindStringSubmatch(text); m != nil {
@@ -121,11 +121,6 @@ func parseCodexQuota(rawText string) *CodexQuota {
 		model = strings.TrimRight(model, " ││\t\r\n")
 		q.DefaultModel = strings.TrimSpace(model)
 	}
-	if !hasAccountLine {
-		// /status never rendered (e.g. login/trust prompt blocked it) — nothing usable.
-		return nil
-	}
-
 	q.Account = readCodexAccountID()
 	if q.Account == "" {
 		q.Account = "unknown"
@@ -143,6 +138,10 @@ func parseCodexQuota(rawText string) *CodexQuota {
 		if len(m) > 2 && m[2] != "" {
 			q.WeeklyResetAt = parseCodexResetsTimestamp(m[2])
 		}
+	}
+	// Recent Codex status screens omit Account even when quota is visible.
+	if !hasAccountLine && q.FiveHourRemain == nil && q.WeeklyRemain == nil {
+		return nil
 	}
 
 	return q

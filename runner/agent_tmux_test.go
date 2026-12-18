@@ -232,7 +232,7 @@ func assertAgyRemain(t *testing.T, name string, got *float64, want float64) {
 	}
 }
 
-func TestParseCodexQuotaLatestStatusFormat(t *testing.T) {
+func TestParseCodexQuotaV158StatusFormat(t *testing.T) {
 	mockAuth := filepath.Join("..", "tests", "mocks", "tmux", "codex", "auth.json")
 	t.Setenv("CODEX_AUTH_PATH", mockAuth)
 
@@ -587,6 +587,7 @@ func TestAgentQuotas(t *testing.T) {
 
 	// 3. Fetch Codex Quota
 	t.Run("CodexQuota", func(t *testing.T) {
+		client.SetLlmAvailable(false)
 		go fetchCodexQuota(client, "AUTO")
 
 		select {
@@ -609,16 +610,19 @@ func TestAgentQuotas(t *testing.T) {
 				t.Fatalf("expected account 019f9883-1234-5678-9abc-def012345678, got %s", account)
 			}
 			plan, _ := payload.Quota["Plan"].(string)
-			if plan != "Plus" {
-				t.Fatalf("expected plan Plus, got %s", plan)
+			if plan != "unknown" {
+				t.Fatalf("expected plan unknown when absent from status, got %s", plan)
 			}
 			weeklyRemain, _ := payload.Quota["WeeklyRemain"].(float64)
-			if weeklyRemain < 0.59 || weeklyRemain > 0.61 {
-				t.Fatalf("expected WeeklyRemain ~0.60, got %v", weeklyRemain)
+			if weeklyRemain != 1 {
+				t.Fatalf("expected WeeklyRemain 1.0, got %v", weeklyRemain)
 			}
 			fiveHourRemain, _ := payload.Quota["FiveHourRemain"].(float64)
 			if fiveHourRemain < 0.99 || fiveHourRemain > 1.01 {
 				t.Fatalf("expected FiveHourRemain ~1.0, got %v", fiveHourRemain)
+			}
+			if payload.Quota["FiveHourResetAt"] == nil || payload.Quota["WeeklyResetAt"] == nil {
+				t.Fatal("expected both Codex reset timestamps")
 			}
 		case <-time.After(35 * time.Second):
 			t.Fatal("timed out waiting for codex quota.update")
@@ -627,6 +631,7 @@ func TestAgentQuotas(t *testing.T) {
 
 	// 4. Test interactiveLlmQuotaLoop with mock server
 	t.Run("InteractiveLlmQuotaLoop", func(t *testing.T) {
+		expectedAccountID := readCodexAccountID()
 		llmServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			conn, err := upgrader.Upgrade(w, r, nil)
 			if err != nil {
@@ -645,11 +650,15 @@ func TestAgentQuotas(t *testing.T) {
 				}
 				if msg.Type == TypeRequest && msg.Method == "quota.interactiveStep" {
 					var payload struct {
-						Agent    string `json:"agent"`
-						Step     int    `json:"step"`
-						PaneText string `json:"paneText"`
+						Agent     string `json:"agent"`
+						Step      int    `json:"step"`
+						PaneText  string `json:"paneText"`
+						AccountID string `json:"accountId"`
 					}
 					_ = json.Unmarshal(msg.Payload, &payload)
+					if payload.Agent != "codex" || payload.AccountID != expectedAccountID {
+						t.Errorf("unexpected quota identity: agent=%q accountId=%q, want codex and %q", payload.Agent, payload.AccountID, expectedAccountID)
+					}
 					if payload.Step == 1 {
 						// Step 1: Request Enter
 						resp, _ := NewResponse(msg.ID, map[string]any{
@@ -703,10 +712,9 @@ func TestAgentQuotas(t *testing.T) {
 		}
 		defer run("tmux", "kill-session", "-t", dummySession) //nolint
 
-		ok := interactiveLlmQuotaLoop(llmClient, "test_agent", dummySession)
+		ok := interactiveLlmQuotaLoop(llmClient, "codex", dummySession)
 		if !ok {
 			t.Fatal("expected interactiveLlmQuotaLoop to succeed")
 		}
 	})
 }
-
