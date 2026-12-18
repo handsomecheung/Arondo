@@ -233,9 +233,12 @@ Common environment variables:
 
 - `PORT` – Server port (default: `3251` in dev, `3250` in prod).
 - `ARONDO_CONFIG_DIR` – Directory for configuration and session data (default: `~/.arondo`).
+- `ARONDO_LOG_LEVEL` – Set to `debug` to enable server-side LLM quota diagnostics and Runner debug logs (Runner default: `info`; overridden by `--log-level`).
 - `ARONDO_ENABLE_AUTOMODEL` – Enable automatic model and effort routing (`true` | `false`).
 - `TYPESAFE_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` – Optional API keys for `automodel`, Jev decisions, and LLM-assisted quota extraction.
 - `GOOGLE_TTS_API_KEY` – Optional Google Cloud Text-to-Speech key for "Read Aloud" on agent results. Separate from `GOOGLE_GENERATIVE_AI_API_KEY`: the Cloud project must enable the Text-to-Speech API.
+
+To diagnose quota extraction failures, enable debug logging on both the server and Runner, then refresh the quota. Server logs (`[llm/quota]`) show the selected provider/model, elapsed time, and failure stage; Runner logs (`[quota/<agent>]`) show request IDs, response timing, and returned error codes/messages. The LLM fallback selects the first configured provider in Anthropic, OpenAI, Google order; it does not use Jev or retry with another provider. A Runner `NO_LLM` response can also indicate a failed model call, so check the server's `decideQuotaStep error` entry for the underlying error.
 
 ## Testing
 

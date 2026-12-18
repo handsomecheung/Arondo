@@ -22,6 +22,7 @@ type InteractiveQuotaDecision struct {
 // using the server-side LLM until quota is extracted or max steps reached.
 func interactiveLlmQuotaLoop(client *Client, agent, session string) bool {
 	if !client.IsLlmAvailable() {
+		logDebugf("[quota/%s] interactive LLM loop skipped: server reports LLM unavailable", agent)
 		return false
 	}
 	logDebugf("[quota/%s] fallback to interactive LLM loop", agent)
@@ -45,6 +46,8 @@ func interactiveLlmQuotaLoop(client *Client, agent, session string) bool {
 			return false
 		}
 
+		started := time.Now()
+		logDebugf("[quota/%s] interactive step %d: sending request id=%s, pane bytes=%d", agent, step, reqMsg.ID, len(cleanText))
 		resMsg, err := client.SendRequest(reqMsg, 30*time.Second)
 		if err != nil {
 			logDebugf("[quota/%s] interactive step %d: LLM request error: %v", agent, step, err)
@@ -56,8 +59,16 @@ func interactiveLlmQuotaLoop(client *Client, agent, session string) bool {
 			Decision *InteractiveQuotaDecision `json:"decision"`
 			Error    *ErrorPayload             `json:"error,omitempty"`
 		}
-		if err := json.Unmarshal(resMsg.Payload, &resp); err != nil || !resp.OK || resp.Decision == nil {
-			logDebugf("[quota/%s] interactive step %d: invalid LLM response: %v", agent, step, err)
+		logDebugf("[quota/%s] interactive step %d: response id=%s received after %s", agent, step, resMsg.ID, time.Since(started))
+		if err := json.Unmarshal(resMsg.Payload, &resp); err != nil {
+			logDebugf("[quota/%s] interactive step %d: invalid LLM response JSON: %v", agent, step, err)
+			return false
+		}
+		if !resp.OK || resp.Decision == nil {
+			logDebugf("[quota/%s] interactive step %d: invalid LLM response: ok=%t, decision present=%t", agent, step, resp.OK, resp.Decision != nil)
+			if resp.Error != nil {
+				logDebugf("[quota/%s] interactive step %d: server error code=%s, message=%s", agent, step, resp.Error.Code, resp.Error.Message)
+			}
 			return false
 		}
 
@@ -101,6 +112,7 @@ func interactiveLlmQuotaLoop(client *Client, agent, session string) bool {
 		}
 	}
 
+	logDebugf("[quota/%s] interactive LLM loop stopped: reached maximum of 5 steps", agent)
 	return false
 }
 

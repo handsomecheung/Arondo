@@ -138,10 +138,19 @@ export interface QuotaStepInput {
 }
 
 export async function decideQuotaStep(input: QuotaStepInput): Promise<QuotaDecision | null> {
+  const started = Date.now();
+  const debug = (message: string) => {
+    if (process.env.ARONDO_LOG_LEVEL === "debug") {
+      console.debug(`[llm/quota] (${input.agent} step ${input.step}) ${message}`);
+    }
+  };
+  debug(`starting interaction: paneChars=${input.paneText.length}; selecting Anthropic/OpenAI/Google LLM (Jev is not used by quota extraction)`);
   const cfg = getAnyLlmConfig();
   if (!cfg) {
+    debug("no configured LLM; returning null (server will respond with NO_LLM)");
     return null;
   }
+  debug(`selected provider=${cfg.provider}, model=${cfg.model}`);
 
   const model = createLlmModel(cfg.provider, cfg.model, cfg.apiKey);
   const nowUnix = Math.floor(Date.now() / 1000);
@@ -217,14 +226,18 @@ export async function decideQuotaStep(input: QuotaStepInput): Promise<QuotaDecis
   ].join("\n");
 
   try {
+    debug(`calling generateObject: capturedChars=${input.paneText.slice(-4000).length}`);
     const result = await generateObject({
       model,
       schema,
       prompt,
     });
+    const decision = result.object as QuotaDecision;
+    debug(`completed after ${Date.now() - started}ms: status=${decision.status}, quotaPresent=${!!decision.quota}`);
     console.log(`[llm/quota] decideQuotaStep (${input.agent} step ${input.step}):`, JSON.stringify(result.object));
-    return result.object as QuotaDecision;
+    return decision;
   } catch (err) {
+    debug(`generateObject failed after ${Date.now() - started}ms: provider=${cfg.provider}, model=${cfg.model}; returning null (server will respond with NO_LLM); see error below`);
     console.warn(`[llm/quota] decideQuotaStep error:`, err);
     return null;
   }
