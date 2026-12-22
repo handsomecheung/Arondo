@@ -1,6 +1,6 @@
 {
   "name": "arondo",
-  "version": "0.3.40",
+  "version": "0.3.41",
   "private": true,
   "scripts": {
     "dev": "tsx watch --exclude \".arondo-test/**\" --exclude \"tests/**\" server.ts",
