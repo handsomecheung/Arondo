@@ -85,6 +85,19 @@ export interface SkillUninstallRunnerResult {
   error?: string;
 }
 
+export interface SkillUpdateItem {
+  name: string;
+  source: string;
+}
+
+export interface SkillUpdateRunnerResult {
+  runnerId: string;
+  runnerName: string;
+  status: "success" | "failed";
+  output?: string;
+  error?: string;
+}
+
 export interface InstalledSkill {
   name: string;
   path: string;
@@ -370,6 +383,57 @@ export function parseRunnerIdsInput(
     return { error: "Select at least one runner." };
   }
   return { runnerIds: Array.from(new Set(raw.map((id: string) => id.trim()))) };
+}
+
+export function parseSkillUpdateInput(
+  input: unknown,
+): { skills: SkillUpdateItem[] } | { error: string } {
+  if (!input || typeof input !== "object") {
+    return { error: "Invalid update request." };
+  }
+  const rawSkills = (input as { skills?: unknown }).skills;
+  if (
+    !Array.isArray(rawSkills) ||
+    rawSkills.length === 0 ||
+    rawSkills.length > 500
+  ) {
+    return { error: "Select at least one skill to update." };
+  }
+  const invalidSkillError =
+    "Enter valid skill name(s) from SKILL.md (letters, numbers, dots, underscores, or hyphens).";
+  const invalidSourceError =
+    "Selected skills must have a repository source (owner/repo or Git URL) to update.";
+  const seen = new Set<string>();
+  const skills: SkillUpdateItem[] = [];
+  for (const raw of rawSkills) {
+    if (!raw || typeof raw !== "object") return { error: invalidSkillError };
+    const name =
+      typeof (raw as { name?: unknown }).name === "string"
+        ? (raw as { name: string }).name.trim()
+        : "";
+    const source =
+      typeof (raw as { source?: unknown }).source === "string"
+        ? (raw as { source: string }).source.trim()
+        : "";
+    if (!isSkillNameValid(name)) return { error: invalidSkillError };
+    if (
+      !source ||
+      source.length > 2048 ||
+      /[\x00-\x1f]/.test(source) ||
+      source.startsWith("-") ||
+      source.startsWith("/")
+    ) {
+      return { error: invalidSourceError };
+    }
+    const key = `${name.toLowerCase()}\u0000${source.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    skills.push({ name, source });
+  }
+  if (skills.length === 0) {
+    return { error: "Select at least one skill to update." };
+  }
+  return { skills };
 }
 
 export function parseSkillUninstallInput(

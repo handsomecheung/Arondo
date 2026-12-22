@@ -12,6 +12,7 @@ import {
   mergeInstalledSkillsByRunner,
   type InstalledSkill,
   type SkillUninstallRunnerResult,
+  type SkillUpdateRunnerResult,
 } from "@/lib/skills";
 import type { Runner } from "../settings-data";
 import RunnerSelector, { useRunnerSelection } from "./RunnerSelector";
@@ -36,6 +37,12 @@ interface UninstallError {
   error: string;
 }
 
+interface UpdateError {
+  runnerId: string;
+  runnerName: string;
+  error: string;
+}
+
 type CoverageFilter = "all" | "complete" | "partial";
 
 export default function InstalledSkills() {
@@ -49,11 +56,14 @@ export default function InstalledSkills() {
   const [loadingCache, setLoadingCache] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [uninstalling, setUninstalling] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [uninstallNotice, setUninstallNotice] = useState("");
+  const [updateNotice, setUpdateNotice] = useState("");
   const [refreshErrors, setRefreshErrors] = useState<RefreshError[]>([]);
   const [uninstallErrors, setUninstallErrors] = useState<UninstallError[]>([]);
+  const [updateErrors, setUpdateErrors] = useState<UpdateError[]>([]);
   const [skillFilter, setSkillFilter] = useState("");
   const [coverageFilter, setCoverageFilter] = useState<CoverageFilter>("all");
   const [expandedRepos, setExpandedRepos] = useState<Set<string>>(
@@ -159,8 +169,10 @@ export default function InstalledSkills() {
     setRefreshing(true);
     setError("");
     setUninstallNotice("");
+    setUpdateNotice("");
     setRefreshErrors([]);
     setUninstallErrors([]);
+    setUpdateErrors([]);
     try {
       const latestRunners = await settingsRequest<Runner[]>("/api/runners");
       if (generation !== generationRef.current) return;
@@ -295,11 +307,28 @@ export default function InstalledSkills() {
     });
   }
 
+  function toggleGroupSelection(skillNames: string[]) {
+    const allSelected =
+      skillNames.length > 0 &&
+      skillNames.every((name) => selectedSkills.has(name));
+    setSelectedSkills((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        for (const name of skillNames) next.delete(name);
+      } else {
+        for (const name of skillNames) next.add(name);
+      }
+      return next;
+    });
+  }
+
   async function performUninstall(skillsToUninstall: string[]) {
     setUninstalling(true);
     setError("");
     setUninstallNotice("");
+    setUpdateNotice("");
     setUninstallErrors([]);
+    setUpdateErrors([]);
     try {
       const data = await settingsRequest<{
         skills: string[];
@@ -390,6 +419,98 @@ export default function InstalledSkills() {
     });
   }
 
+  async function performUpdate(
+    items: Array<{ name: string; source: string }>,
+  ) {
+    setUpdating(true);
+    setError("");
+    setUninstallNotice("");
+    setUpdateNotice("");
+    setUninstallErrors([]);
+    setUpdateErrors([]);
+    try {
+      const data = await settingsRequest<{
+        skills: string[];
+        updatedAt: number;
+        results: SkillUpdateRunnerResult[];
+      }>("/api/skills/update", "POST", {
+        skills: items,
+        runnerIds: selectedOnlineRunnerIds,
+      });
+
+      const succeededIds = new Set(
+        data.results
+          .filter((result) => result.status === "success")
+          .map((result) => result.runnerId),
+      );
+      const failedResults = data.results.filter(
+        (result) => result.status === "failed",
+      );
+
+      if (succeededIds.size > 0) {
+        await refreshAll();
+      }
+
+      if (failedResults.length > 0) {
+        setUpdateErrors(
+          failedResults.map((result) => ({
+            runnerId: result.runnerId,
+            runnerName: result.runnerName,
+            error: result.error || "Failed to update skills.",
+          })),
+        );
+      }
+
+      if (succeededIds.size > 0 && failedResults.length === 0) {
+        setUpdateNotice(
+          `Updated ${items.length} skill${items.length === 1 ? "" : "s"} across ${succeededIds.size} selected runner${succeededIds.size === 1 ? "" : "s"}.`,
+        );
+      } else if (succeededIds.size > 0) {
+        setUpdateNotice(
+          `Updated ${items.length} skill${items.length === 1 ? "" : "s"} on ${succeededIds.size} runner${succeededIds.size === 1 ? "" : "s"}, but ${failedResults.length} runner${failedResults.length === 1 ? "" : "s"} failed.`,
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUpdating(false);
+    }
+  }
+
+  function requestUpdate() {
+    if (selectedList.length === 0 || updating) return;
+    const selectedItems = mergedSkills.filter((item) =>
+      selectedSkills.has(item.name),
+    );
+    const items = selectedItems.map((item) => ({
+      name: item.name,
+      source: item.sources[0] ?? item.sourceUrls[0] ?? "",
+    }));
+    const missingSource = items
+      .filter((item) => !item.source)
+      .map((item) => item.name);
+    if (missingSource.length > 0) {
+      setError(
+        `Cannot update skill${missingSource.length === 1 ? "" : "s"} without a repository source: ${missingSource.join(", ")}.`,
+      );
+      return;
+    }
+    const preview =
+      selectedList.length <= 3
+        ? selectedList.join(", ")
+        : `${selectedList.slice(0, 3).join(", ")} and ${selectedList.length - 3} more`;
+    setConfirmDialog({
+      title: selectedList.length === 1 ? "Update Skill" : "Update Skills",
+      message: `Update ${selectedList.length} skill${selectedList.length === 1 ? "" : "s"} (${preview}) from their repository sources across ${selectedOnlineRunnerIds.length} selected runner${selectedOnlineRunnerIds.length === 1 ? "" : "s"}?`,
+      confirmLabel: "Update",
+      danger: false,
+      onConfirm: () => {
+        setConfirmDialog(null);
+        void performUpdate(items);
+      },
+    });
+  }
+
   const rawOutputs = entryList.filter((entry) => Boolean(entry.raw));
 
   return (
@@ -406,12 +527,31 @@ export default function InstalledSkills() {
         <div className={local.headerActions}>
           <button
             type="button"
+            onClick={requestUpdate}
+            disabled={
+              loadingCache ||
+              refreshing ||
+              uninstalling ||
+              updating ||
+              selectedOnlineRunnerIds.length === 0 ||
+              selectedList.length === 0
+            }
+          >
+            {updating
+              ? "Updating…"
+              : selectedList.length > 0
+                ? `Update (${selectedList.length})`
+                : "Update"}
+          </button>
+          <button
+            type="button"
             className={styles.dangerButton}
             onClick={requestUninstall}
             disabled={
               loadingCache ||
               refreshing ||
               uninstalling ||
+              updating ||
               selectedOnlineRunnerIds.length === 0 ||
               selectedList.length === 0
             }
@@ -429,6 +569,7 @@ export default function InstalledSkills() {
               loadingCache ||
               refreshing ||
               uninstalling ||
+              updating ||
               selectedOnlineRunnerIds.length === 0
             }
           >
@@ -443,15 +584,28 @@ export default function InstalledSkills() {
         onToggle={runnerSelection.toggle}
         onSelectOnline={runnerSelection.selectOnline}
         onClear={runnerSelection.clear}
-        disabled={refreshing || uninstalling}
+        disabled={refreshing || uninstalling || updating}
       />
 
+      {updateNotice && <p role="status">{updateNotice}</p>}
       {uninstallNotice && <p role="status">{uninstallNotice}</p>}
 
       {error && (
         <p role="alert" style={{ color: "var(--error)" }}>
           {error}
         </p>
+      )}
+
+      {updateErrors.length > 0 && (
+        <div className={local.errorList}>
+          {updateErrors.map((item) => (
+            <div key={item.runnerId} className={local.errorItem}>
+              <span role="alert" style={{ color: "var(--error)" }}>
+                <strong>{item.runnerName}:</strong> {item.error}
+              </span>
+            </div>
+          ))}
+        </div>
       )}
 
       {uninstallErrors.length > 0 && (
@@ -553,7 +707,7 @@ export default function InstalledSkills() {
                 <button
                   type="button"
                   className={local.selectAllBtn}
-                  disabled={uninstalling}
+                  disabled={uninstalling || updating}
                   onClick={toggleSelectAllVisible}
                 >
                   {allFilteredSelected ? "Deselect all" : "Select all"}
@@ -562,7 +716,7 @@ export default function InstalledSkills() {
                   <button
                     type="button"
                     className={local.selectAllBtn}
-                    disabled={uninstalling}
+                    disabled={uninstalling || updating}
                     onClick={() => setSelectedSkills(new Set())}
                   >
                     Clear
@@ -597,6 +751,9 @@ export default function InstalledSkills() {
                 const selectedInGroup = group.skills.filter((item) =>
                   selectedSkills.has(item.name),
                 ).length;
+                const allInGroupSelected =
+                  group.skills.length > 0 &&
+                  selectedInGroup === group.skills.length;
 
                 return (
                   <div key={group.repo} className={local.repoGroup}>
@@ -606,13 +763,26 @@ export default function InstalledSkills() {
                     >
                       <div className={local.repoGroupTitleRow}>
                         <span className={local.repoTitle}>{group.repo}</span>
-                      </div>
-                      <div className={local.repoGroupMeta}>
                         {selectedInGroup > 0 && (
                           <span className={local.repoSelectedBadge}>
                             {selectedInGroup} selected
                           </span>
                         )}
+                      </div>
+                      <div className={local.repoGroupMeta}>
+                        <button
+                          type="button"
+                          className={local.repoSelectAllBtn}
+                          disabled={uninstalling || updating}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleGroupSelection(
+                              group.skills.map((item) => item.name),
+                            );
+                          }}
+                        >
+                          {allInGroupSelected ? "Deselect all" : "Select all"}
+                        </button>
                         <span className={local.repoCountBadge}>
                           {group.skills.length} skill
                           {group.skills.length === 1 ? "" : "s"}
@@ -695,7 +865,7 @@ export default function InstalledSkills() {
                                 key={item.name}
                                 className={`${local.skillItemCard} ${isSelected ? local.skillItemCardSelected : ""}`}
                                 onClick={() => {
-                                  if (uninstalling) return;
+                                  if (uninstalling || updating) return;
                                   if (window.getSelection()?.toString()) return;
                                   toggleSkillSelection(item.name);
                                 }}
@@ -706,7 +876,7 @@ export default function InstalledSkills() {
                                       type="checkbox"
                                       className={local.skillCheckbox}
                                       checked={isSelected}
-                                      disabled={uninstalling}
+                                      disabled={uninstalling || updating}
                                       aria-label={`Select ${item.name}`}
                                       onChange={() =>
                                         toggleSkillSelection(item.name)

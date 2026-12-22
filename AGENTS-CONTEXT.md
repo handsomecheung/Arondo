@@ -154,6 +154,8 @@ app/
           route.ts      # Admin-only GET: read cached per-runner installed global skills from ~/.arondo/cache/skills/runners/<runnerId>/installed.json
       uninstall/
         route.ts        # Admin-only POST: uninstall one or more skills from all agents across all connected runners and update cache
+      update/
+        route.ts        # Admin-only POST: update one or more installed skills from their repository sources across selected runners
     tasks/
       route.ts        # GET: list all tasks (active + retained, excluding tasks belonging to hidden automation sessions or archived sessions)
       kill/
@@ -366,6 +368,7 @@ POST accepts one or more skills per job and automatically targets all agent grou
 - `source` accepts a Git source or a Runner-local path; `skill` (or `skills`) selects the individual skill(s) by their `SKILL.md` name. The server constructs `targets` from all connected compatible Runners and all `SKILL_INSTALL_GROUPS`.
 - POST returns `202` with the job (`id`, `createdAt` in Unix milliseconds, input fields, and `results`). Each result contains `runnerId`, `runnerName`, a representative `agent`, `status` (`running`, `success`, `skipped`, or `failed`), and `output`. Poll GET for completion; it returns jobs newest first. Invalid input receives `400`; having no connected compatible Runners or an installation already running on a connected Runner receives `409`.
 - Jobs and logs persist on the server as one JSON file per job in `${ARONDO_CONFIG_DIR}/skill-installations/<jobId>.json`. Logs live in `results[].output`; CLI stdout and stderr each retain their last 32 KiB. Creating a job retains the latest 20 jobs plus any older jobs still running. Existing installations return `skipped` without modification unless `replace` is enabled. Interrupted jobs are marked failed with an unknown-outcome explanation on server restart and require manual inspection/retry.
+- `POST /api/skills/update` requires an admin token and accepts `{ skills: [{ name, source }], runnerIds? }`. For each connected selected Runner with `skills.install`, it reinstalls each skill with `replace: true` across all agent groups and returns per-runner success/failure results; the Installed Skills UI then refreshes runner data and reports any failures.
 
 ## Runner Manager
 
